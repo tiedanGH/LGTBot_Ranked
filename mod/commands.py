@@ -1,0 +1,82 @@
+"""玩家指令「我的排位」与入群事件检查。
+
+两者都是普通 @handler,受框架的插件机器人绑定约束,只在本插件机器人上生效。
+
+玩家身份:事件里的 openid 是本插件机器人视角的,与 lgtbot.db 对不上;这里一律取原始事件里的
+``author.union_openid``(= LGTBot 视角的 openid)。主框架开了 use_union_id_for_group 时 event.user_id
+已被换成 union_openid,读原始字段两种情况都正确。没有 union_openid 时再查已学到的映射。
+"""
+
+from __future__ import annotations
+
+from core.plugin.decorators import handler
+
+from . import config, framework
+from .quota import enforcer
+from .quota import period as period_mod
+from .store import cache as cache_mod
+from .store.idmap import IDMAP
+from .store.stats import STATS
+
+
+def _identity(event) -> tuple[str, str]:
+    """返回 (LGTBot 视角 openid, 本插件机器人视角 openid)。"""
+    author = event.get('d/author') if hasattr(event, 'get') else None
+    author = author if isinstance(author, dict) else {}
+    local = str(author.get('member_openid') or author.get('user_openid') or author.get('id')
+                or getattr(event, 'raw_user_id', '') or event.user_id or '')
+    union = str(author.get('union_openid') or '')
+    if union and local:
+        IDMAP.learn_user(event.appid, local, union)
+    return union or IDMAP.union_of_member(event.appid, local), local
+
+
+def render_profile(uid: str, *, mention: str = '') -> str:
+    cfg = config.get()
+    c = cache_mod.current()
+    agg = c.players.get(uid)
+    q = enforcer.quota_of(uid, cfg)
+    day_start, day_end = period_mod.day_range(cfg)
+    today = sum(1 for m in cache_mod.iter_since(c, day_start)
+                if m.ts < day_end and any(x.uid == uid for x in m.players))
+    until = period_mod.fmt_clock(q['period'].end, cfg)
+    title = f'📊 **排位数据**{" · " + mention if mention else ""}'
+    if agg is None or not agg.total:
+        lines = [title, '', '还没有排位对局记录。',
+                 f'本时段额度：{q["remaining"]} / {q["limit"]} 局（{until} 刷新）']
+        return '\n'.join(lines)
+    overall = c.overall.get(uid, agg.total)
+    rate = agg.firsts * 100.0 / agg.total
+    if q['capped']:
+        quota_line = f'本时段：{q["count"]} / {q["limit"]} 局，额度已用完（{until} 刷新）'
+    else:
+        quota_line = f'本时段：{q["count"]} / {q["limit"]} 局，剩余 {q["remaining"]} 局（{until} 刷新）'
+    lines = [
+        title, '',
+        f'排位对局：共 {agg.total} 局' + (f'（全部对局 {overall} 局）' if overall != agg.total else ''),
+        f'今日对局：{today} 局',
+        quota_line,
+        f'一位次数：{agg.firsts} 次，一位率 {rate:.1f}%',
+    ]
+    return '\n'.join(lines)
+
+
+@handler(r'^\s*/?(?:我的排位|排位信息|排位额度)\s*$', name='我的排位',
+         desc='查看自己的排位总对局、今日对局、本时段剩余额度与一位率')
+async def my_rank(event, match):
+    STATS.incr('commands')
+    uid, local = _identity(event)
+    if not uid:
+        await event.reply('未能识别你的身份：本机器人需要开通 union_openid 权限才能对应 LGTBot 的对局记录。')
+        return
+    mention = f'<@{local}>' if event.is_group and local else ''
+    await event.reply(render_profile(uid, mention=mention))
+
+
+@handler(r'', name='排位入群检查', event_types=['GROUP_MEMBER_ADD'], group_only=True,
+         desc='新成员本时段已打满排位上限时入群即禁言')
+async def on_member_add(event, match):
+    try:
+        await enforcer.on_member_join(event)
+    except Exception as e:
+        framework.report(f'入群额度检查出错：{type(e).__name__}: {e}', appid=str(event.appid or ''))

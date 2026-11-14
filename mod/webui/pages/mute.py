@@ -1,0 +1,50 @@
+"""「禁言管理」标签:额度设置摘要、本时段达上限玩家及各群禁言结果、禁言操作日志。"""
+
+from __future__ import annotations
+
+from ... import config
+from ...quota import period as period_mod
+from ...quota.records import RECORDS, STATUS_TEXT
+from ...store import cache as cache_mod
+from .common import group_name, iso, player_info
+
+_LOG_LIMIT = 200
+_SOURCE_TEXT = {'gameover': '对局结束', 'catchup': '补检', 'join': '入群', 'manual': '手动'}
+
+
+def data() -> dict:
+    cfg = config.get()
+    p = period_mod.current(cfg)
+    RECORDS.ensure_period(p.key)
+    counts = cache_mod.counts_between(cache_mod.current(), p.start_ts, p.end_ts)
+    capped = []
+    for uid, entry in RECORDS.capped.items():
+        info = player_info(uid, cfg)
+        groups = []
+        for a_gid, g in (entry.get('groups') or {}).items():
+            groups.append({'a_gid': a_gid, 'name': group_name(a_gid), 'status': g.get('status', ''),
+                           'status_text': STATUS_TEXT.get(g.get('status', ''), g.get('status', '')),
+                           'until': g.get('until', ''), 'msg': g.get('msg', ''), 'time': iso(g.get('at'), cfg)})
+        info.update({'count': counts.get(uid, entry.get('count', 0)), 'time': iso(entry.get('at'), cfg),
+                     'source': _SOURCE_TEXT.get(entry.get('source', ''), entry.get('source', '')),
+                     'match_id': entry.get('match_id'), 'groups': groups})
+        capped.append(info)
+    capped.sort(key=lambda r: r['time'], reverse=True)
+    log = []
+    for e in reversed(RECORDS.log[-_LOG_LIMIT:]):
+        info = player_info(e.get('uid', ''), cfg)
+        log.append({'time': iso(e.get('ts'), cfg), 'player': info['label'], 'openid': info['openid'],
+                    'group': group_name(e.get('a_gid', '')) or e.get('a_gid', ''),
+                    'status': e.get('status', ''), 'status_text': STATUS_TEXT.get(e.get('status', ''), e.get('status', '')),
+                    'until': e.get('until', ''), 'msg': e.get('msg', ''),
+                    'source': _SOURCE_TEXT.get(e.get('source', ''), e.get('source', ''))})
+    over = sum(1 for n in counts.values() if n >= int(cfg['period_limit']))
+    return {
+        'settings': {'limit': cfg['period_limit'], 'hours': cfg['refresh_hours'], 'timezone': cfg['timezone'],
+                     'mute_enabled': cfg['mute_enabled'], 'notice_enabled': cfg['notice_enabled']},
+        'period': {'key': p.key, 'start': iso(p.start_ts, cfg), 'end': iso(p.end_ts, cfg),
+                   'until': period_mod.fmt_clock(p.end, cfg), 'end_ts': p.end_ts},
+        'over_limit': over,
+        'capped': capped,
+        'log': log,
+    }

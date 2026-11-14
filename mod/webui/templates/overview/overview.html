@@ -1,0 +1,19 @@
+      <div class="toolbar">
+        <button class="btn primary" id="ov-sync">立即同步</button>
+        <button class="btn" id="ov-rebuild" title="重新复制 lgtbot.db 并整份重建缓存">全量重建缓存</button>
+        <button class="btn" id="ov-names" title="重新读取 LGTBot 主框架库里的昵称与群名">刷新昵称</button>
+        <span class="hint" id="ov-state"></span>
+      </div>
+      <div class="grid cards" id="ov-cards"></div>
+      <div class="card">
+        <h3>运行检查</h3>
+        <ul class="checks" id="ov-checks"></ul>
+      </div>
+      <div class="card">
+        <h3>排位群 <span class="sub">LGTBot 视角的群 openid → 本插件机器人视角的群 openid（禁言、回复用）</span></h3>
+        <div class="table-wrap"><table class="table" id="ov-groups"></table></div>
+      </div>
+      <div class="grid two">
+        <div class="card"><h3>最近一次同步</h3><dl class="kv" id="ov-sync-info"></dl></div>
+        <div class="card"><h3>最近一条游戏结束消息</h3><dl class="kv" id="ov-go-info"></dl></div>
+      </div>

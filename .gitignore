@@ -1,0 +1,16 @@
+# 运行数据(配置、lgtbot.db 快照、映射与记录)只在部署目录生成,不进仓库
+data/
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+*.log
+*.tmp

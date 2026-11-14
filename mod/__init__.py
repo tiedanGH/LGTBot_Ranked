@@ -1,0 +1,18 @@
+"""LGTBot 排位赛插件的功能模块。
+
+    state       跨模块共享状态 + 跨热重载存活的对象容器
+    paths       路径常量(data/ 下各文件、框架根目录)
+    jsonstore   JSON 原子读写
+    framework   主框架访问门面(Application / BotInstance / 绑定 / 日志 / 错误上报)
+    config      data/config.yaml 读写与校验
+    lifecycle   启停编排(钩子、面板、API 服务、后台任务、首次同步)
+    sync        同步编排:复制 lgtbot.db → 刷新缓存 → 昵称 → 配对学习映射 → 额度检查
+    commands    玩家指令「我的排位」与入群事件检查
+
+    listener/   监听:gameover(游戏结束消息识别,对照引擎源码)/ hook(before_event 钩子)
+    store/      数据:snapshot(复制 lgtbot.db)/ cache(对局缓存)/ names(主框架昵称与群名)
+                     / idmap(union ↔ 本插件机器人 openid)/ stats(运行统计)/ runtime(运行状态)
+    quota/      额度:period(刷新时段)/ records(本时段达上限记录与禁言日志)/ enforcer(禁言与提示)
+    api/        外部查询 API:server(独立 HTTP 服务器)/ payload(返回数据)+ README.md / example_response.json
+    webui/      Web 面板:main(页面与路由注册)/ pages/(各标签数据)/ templates/
+"""

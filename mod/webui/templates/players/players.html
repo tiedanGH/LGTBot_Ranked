@@ -1,0 +1,21 @@
+      <div class="toolbar">
+        <input id="pl-search" type="search" placeholder="搜索昵称或 openid" style="min-width:220px">
+        <select id="pl-filter">
+          <option value="played">打过排位的玩家</option>
+          <option value="capped">本时段额度已用完</option>
+          <option value="active">本时段打过排位</option>
+          <option value="all">全部（含未参赛的群成员）</option>
+        </select>
+        <select id="pl-sort">
+          <option value="period">按本时段局数</option>
+          <option value="total">按排位总局数</option>
+          <option value="rate">按一位率</option>
+          <option value="last">按最近对局</option>
+          <option value="name">按昵称</option>
+        </select>
+        <span class="hint" id="pl-summary"></span>
+      </div>
+      <div class="card">
+        <div class="table-wrap"><table class="table" id="pl-table"></table></div>
+        <div style="text-align:center;margin-top:10px"><button class="btn" id="pl-more" style="display:none">显示更多</button></div>
+      </div>

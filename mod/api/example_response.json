@@ -1,0 +1,43 @@
+{
+  "updated_at": "2026-11-15T20:26:47+08:00",
+  "players": {
+    "0A1B2C3D4E5F60718293A4B5C6D7E8F9": "玩家甲",
+    "1B2C3D4E5F60718293A4B5C6D7E8F90A": "玩家乙",
+    "2C3D4E5F60718293A4B5C6D7E8F90A1B": "玩家丙",
+    "3D4E5F60718293A4B5C6D7E8F90A1B2C": "玩家丁",
+    "4E5F60718293A4B5C6D7E8F90A1B2C3D": ""
+  },
+  "groups": {
+    "9F8E7D6C5B4A39281706F5E4D3C2B1A0": "LGTBot 排位一群",
+    "8E7D6C5B4A39281706F5E4D3C2B1A09F": "LGTBot 排位二群"
+  },
+  "count": 2,
+  "matches": [
+    {
+      "match_id": 1024,
+      "end_time": "2026-11-15 19:58:12",
+      "end_ts": 1794743892,
+      "group_openid": "9F8E7D6C5B4A39281706F5E4D3C2B1A0",
+      "game": "LIE",
+      "multiple": 1,
+      "players": [
+        {"openid": "0A1B2C3D4E5F60718293A4B5C6D7E8F9", "score": 30, "rank": 1},
+        {"openid": "1B2C3D4E5F60718293A4B5C6D7E8F90A", "score": 12, "rank": 2},
+        {"openid": "2C3D4E5F60718293A4B5C6D7E8F90A1B", "score": 12, "rank": 2},
+        {"openid": "3D4E5F60718293A4B5C6D7E8F90A1B2C", "score": -4, "rank": 4}
+      ]
+    },
+    {
+      "match_id": 1027,
+      "end_time": "2026-11-15 20:26:45",
+      "end_ts": 1794745605,
+      "group_openid": "8E7D6C5B4A39281706F5E4D3C2B1A09F",
+      "game": "示例游戏",
+      "multiple": 2,
+      "players": [
+        {"openid": "1B2C3D4E5F60718293A4B5C6D7E8F90A", "score": 100, "rank": 1},
+        {"openid": "0A1B2C3D4E5F60718293A4B5C6D7E8F9", "score": 60, "rank": 2}
+      ]
+    }
+  ]
+}

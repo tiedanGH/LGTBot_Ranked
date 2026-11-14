@@ -1,0 +1,148 @@
+# Project Conventions for AI Assistants
+
+> 本文件约束 Claude 等 AI 助手在本项目（`LGTBot_Ranked`，LGTBot 排位赛插件）下的协作行为。
+> 与日常对话指令冲突时以本文件为准；用户在对话里明确改口的除外。
+
+---
+
+## 1. 修改边界
+
+| 范围                                                     | 是否可改                                 |
+|--------------------------------------------------------|--------------------------------------|
+| 本仓库全部文件                                                | ✅ 可改                                 |
+| ElainaBot 主框架（`core/` / `web/` / 根目录 `main.py`）        | ❌ 不可改                                |
+| LGTBot 主插件 `plugins/LGTBot_ElainaBot/`（含 lgtbot 引擎子模块） | ❌ 不可改，也不能 import 它的模块 —— 本插件只读它产生的数据 |
+| 原始 `lgtbot.db`                                         | ❌ 只能复制，**绝不直接查询或写入**                 |
+
+需要改主框架或 LGTBot 主插件时，先向用户说明并征得同意。
+
+---
+
+## 2. 开发流程
+
+- **每次改完都要提交，并同步到测试环境**：`bash tools/sync_to_test.sh <测试环境框架的 plugins 目录>`（也可用环境变量 `TEST_PLUGINS`）。脚本拒绝在有未提交改动时运行、只同步 git 已跟踪文件、`tests/` 与 `tools/` 不同步、删除测试目录里仓库已不存在的文件、逐文件 SHA1 校验，`data/` 原样保留
+- 同步测试环境不等于上线；上线与推送都由用户操作
+- **本机路径、服务器地址与路径一律不写进仓库**（代码、注释、测试、文档都不行）；脚本和测试要用的目录通过命令行参数或环境变量传入
+- 用户常在 IDE 里同时编辑工作区文件：动手前先看 `git diff`，用户的删改与格式调整一律保留
+- 测试环境的 `data/` 与 `__pycache__/` 永不反向覆盖、不进仓库
+- 新插件目录第一次放进测试环境时框架不会自动加载（文件监视只看已加载的插件），需要用户在面板「插件管理」里加载或重启框架
+
+---
+
+## 3. Git 提交规范
+
+**标题英文，正文中文。**
+
+```
+<前缀>: <英文标题>
+
+- <改动条目>
+- <改动条目>
+
+Co-Authored-By: <协作模型> <noreply@anthropic.com>
+```
+
+- 标题全英文、冒号后小写开头、祈使句、≤60 字符、不加句号；不写 `feat:` / `fix:` 这类约定式前缀
+- 前缀 = 本次改动的**功能域**，与动了哪些文件无关：`listener`（游戏结束监听 / 钩子）/ `sync`（同步与配对）/ `quota`（额度、禁言、入群检查）/ `api`（查询 API）/ `webui`（面板）/ `config`（配置体系）/ `idmap`（跨机器人 id 映射）/ `command`（玩家指令）/ `ci`（测试与工具）/ `doc`（单独改文档）；跨功能域的大特性无前缀
+- 正文用中文写**改了什么、怎么改的**；一条一行，不在句中换行；不写修改前的表现、不举例、不写具体数据
+- 单文件小改只写标题；跨文件 / 行为有变化必须写正文
+- 结尾保留 `Co-Authored-By`，署名填本次实际使用的模型
+- 用 `git add <具体文件>` 显式暂存，禁用 `git add .` / `git add -A`
+- **只在本地提交，不执行任何 push**（包括 `-u`、强推、推 tag），推送一律由用户操作
+
+---
+
+## 4. 版本号
+
+- 版本号在 `main.py` 的 `__plugin_meta__['version']`，以及 `mod/api/server.py` 的 `_VERSION`（API 索引里返回），两处保持一致
+- **当前固定为 `1.0.0`。用户明确说明要更新版本之前，任何提交都不改版本号**
+- 用户要求升版本时：单独一个 commit，只改版本号，标题 `bump version to X.Y.Z`
+- **发布版本不需要编写 release 文本**
+- 不打 tag，tag 由用户手动添加
+
+---
+
+## 5. 关键设计约束（改代码前必读）
+
+### 5.1 跨机器人 id
+
+- QQ 的 openid 按机器人隔离：同一玩家 / 群在 LGTBot 机器人和本插件机器人下的 openid **不同**
+- 两个机器人都开通了 union_openid，主 union_openid 绑定为 LGTBot 机器人的 appid，所以本插件机器人收到的 `author.union_openid` / `d.union_group_openid` **就是** LGTBot 视角的 id（= lgtbot.db 的 `user_id` / `group_id`）
+- **对外口径统一用 LGTBot 视角的 id**：缓存、API、面板、配置里的排位群；**调用 QQ 接口用本插件机器人自己的 id**：禁言、回复、入群事件
+- 两边换算只走 `store/idmap.py`；新增需要 id 的功能时先想清楚是哪一边的 id
+- 机器人账号的 union_openid 为空，所以「监听的 LGTBot openid」只能填它在本插件机器人视角下的 id
+- 读 union 字段要读**原始事件**（`event.raw['d']`）：主框架开了 `use_union_id_for_group` 时会把 `event.user_id` 换成 union，读原始字段两种情况都对
+
+### 5.2 监听
+
+- 主框架的「屏蔽其他机器人」（`non_at_message.ignore_bot_sender`，默认开）在插件分发之前就丢弃机器人消息，`@handler` 收不到 LGTBot 的消息 —— 游戏结束只能在 `before_event` 钩子里识别（`listener/hook.py`）
+- 钩子对**所有机器人**的事件都会触发、不经过插件绑定过滤，必须自己用 `framework.is_listener_bot()` 筛选
+- 钩子只读不改、**必须原样返回 event**，内部异常全部吞掉；不能在钩子里做 I/O 或等待，重活交给 `sync.SYNC`
+- 钩子按 owner 注册，热重载时先 `unregister_owner` 再注册
+
+### 5.3 游戏结束消息
+
+- 格式完全取决于引擎 `bot_core/match/match_running.cc::ApplyChildGameOverFromScores`：开头「游戏结束，公布分数：」，只有带「游戏结果写入数据库成功」的才写了库
+- 「写入数据库成功」段的行顺序 = `user_with_match` 插入顺序（都按 score_info 遍历），每行的零和 / 头名 / 等级分数用来和库里新对局逐行比对（`gameover.fingerprint_matches`），对上后按位置学 id 映射、确定提示回复到哪条消息
+- 引擎这段文案若有变化，必须同步改 `listener/gameover.py` 和测试里的 `gameover_text()`
+- 其他机器人收到 LGTBot 的 markdown 消息时，`content` 是 markdown 原文，@ 被 QQ 换成接收方自己的 `<@member_openid>`
+
+### 5.4 数据读取
+
+- lgtbot.db 只能经 `store/snapshot.copy()`（SQLite 在线备份 API，源库 `mode=ro`）复制到 `data/lgtbot_snapshot.db` 再读
+- 只在收到游戏结束消息、插件启动、配置变更、面板手动时同步；API 与面板的一切查询都走内存缓存，**不许在请求路径上查库**
+- 缓存对象写时复制：工作线程建好新对象，回事件循环 `cache.install()` 一次换上
+- LGTBot 机器人的主框架用户库（昵称 / 群名 / 群成员）可以直接只读查询，不复制；只查排位群相关的行（`store/names.py`）
+
+### 5.5 禁言
+
+- 官方接口 `POST /v2/groups/{group_openid}/restrict_chat_setting`：op=add，`mute_expire_at` 为 RFC3339 绝对时刻，最长 30 天，60 QPM，机器人须是群管理员，只能禁言普通成员
+- 到期时刻**每次调用前**按当下重算到下一个刷新时刻（`quota/period.py`），不用「禁言 N 分钟」
+- 对局所在群直接禁言；其他排位群先查成员（`GET /v2/groups/{g}/members/{m}`，30 QPM，内邀能力），不在群内跳过并打警告；接口无权限（11253）时退回框架记录的群成员
+- 主框架的禁言接口失败时只返回 `(False, 响应)` 不上报，失败要自己 `framework.report()`；**消息发送**失败框架会自动回发 api_error 模板，不需要再处理
+- 首次运行以当时最大对局 id 为基线不追溯；`runtime.last_processed` 之后的对局才做额度检查，热重载不会重复禁言
+- 时区默认 `Asia/Shanghai`（玩家在国内，服务器时区可能不同）；lgtbot.db 的 `finish_time` 是服务器本地时间，换成时间戳再比较
+
+### 5.6 热重载
+
+- 框架热重载会销毁重建 `plugins.LGTBot_Ranked.*` 全部模块；需要跨重载清理的对象（API 服务器 runner）挂在 `state.persistent()` 上
+- `on_load` 时框架已把 PluginContext 复位，`register_route` 记不到 owner，卸载时框架不会代清路由 —— `webui.unregister()` 必须逐条注销
+- 持久数据（映射、记录、统计、运行状态）在内存里改、由后台任务每 30 秒落盘，卸载时强制落盘
+
+---
+
+## 6. 代码风格
+
+- 入口 `main.py` 只做四件事：元数据、捕获 PluginContext、注册 handler、`on_load` / `on_unload`；逻辑一律放 `mod/`
+- 按功能拆子包：`listener/` 监听、`store/` 数据、`quota/` 额度与禁言、`api/` 查询 API、`webui/` 面板；新功能先放进最契合的子包，职责明显独立才新建文件
+- 对 `core.*` 的运行期依赖集中在 `mod/framework.py`（`@handler` 装饰器与 `web_pages` 注册除外）
+- 路径一律 `paths.data_file(...)` / `paths.DATA_DIR` 属性访问，不要 from-import 成常量（测试靠改 `paths.DATA_DIR` 重定向）；import 时不落盘
+- 每个 `.py` 顶部有简明 docstring 说明职责；注释只写代码看不出来的原因，不保留排查过程，不提旧版本行为
+- 面向玩家 / 面板的中文文案用全角标点；不在任何回复里回显用户输入
+- 面板模板按标签放在 `webui/templates/<标签>/`，所有动态文本经 `esc()` 转义（昵称是不可信内容）
+- Markdown 表格保持列对齐（按字符数补空格，与 IDE 格式化一致），改动表格时整表重新对齐
+
+---
+
+## 7. 测试
+
+- 测试在 `tests/`（提交进仓库，但不同步到运行目录），用能 import 框架 `core` 包的 Python 3.11+（框架自己的运行环境）执行：
+  ```bash
+  FRAMEWORK_ROOT=<框架根目录> python tests/run_all.py
+  ```
+- 默认测试 `<框架根目录>/plugins/LGTBot_Ranked`，即**同步到测试环境的那份**（证明部署副本是好的）；开发中可加 `PLUGIN_DIR=<工作区目录>` 测工作区
+- 工装 `tests/_env.py` 复用框架真实 `core` 包，只把 `core.application` 换成假应用；全部落盘进临时目录，**绝不能在工作区或测试环境生成 `data/`**
+- 改动行为时同步补测试
+
+---
+
+## 8. 文档
+
+| 文件                              | 内容                                       |
+|---------------------------------|------------------------------------------|
+| `README.md`                     | 功能、工作原理、部署、配置项、额度与禁言规则、玩家指令、数据文件、文件结构、测试 |
+| `mod/api/README.md`             | 查询 API 调用说明（接口、参数、字段、错误、示例）              |
+| `mod/api/example_response.json` | `/api/all` 返回示例（示例数据一律用虚构 id，不放真实玩家数据）   |
+
+- 仓库是公开的：文档只写开发细节与要求，不写本机 / 服务器路径与具体部署环境
+- 功能、配置项、文件结构、API 字段有变化时，在同一个 commit 里同步更新对应文档

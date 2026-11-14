@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LGTBot 排位赛</title>
+  <script>
+    (function () {
+      try {
+        var m = localStorage.getItem('lgtbot-ranked-theme') || 'auto';
+        var dark = m === 'dark' || (m !== 'light' && localStorage.getItem('elaina_dark') === '1');
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+__MAIN_CSS__
+  </style>
+</head>
+<body>
+  <div class="sticky">
+    <header class="topbar">
+      <div class="brand">__ICON__<span>LGTBot 排位赛</span></div>
+      <div class="top-actions">
+        <button id="btn-refresh" class="icon-btn" title="刷新当前标签">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <button id="btn-theme" class="icon-btn" title="主题：自动（跟随主面板）">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" class="fill"/></svg>
+        </button>
+        <button id="btn-full" class="icon-btn" title="新窗口全屏打开">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
+        </button>
+      </div>
+    </header>
+    <nav class="tabs">
+      <button class="tab active" data-tab="overview">概览</button>
+      <button class="tab" data-tab="players">玩家</button>
+      <button class="tab" data-tab="stats">统计</button>
+      <button class="tab" data-tab="mute">禁言管理</button>
+      <button class="tab" data-tab="config">配置</button>
+    </nav>
+  </div>
+
+  <main>
+    <section id="tab-overview" class="panel active">
+__OVERVIEW_HTML__
+    </section>
+    <section id="tab-players" class="panel">
+__PLAYERS_HTML__
+    </section>
+    <section id="tab-stats" class="panel">
+__STATS_HTML__
+    </section>
+    <section id="tab-mute" class="panel">
+__MUTE_HTML__
+    </section>
+    <section id="tab-config" class="panel">
+__CONFIG_HTML__
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+const ROUTE = '__ROUTE__';
+__SCRIPTS__
+  </script>
+</body>
+</html>

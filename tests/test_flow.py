@@ -1,0 +1,238 @@
+"""端到端:钩子监听 → 同步 → 配对学习映射 → 达上限禁言 → 合并提示 → 入群检查 → 玩家指令 → 重启续接。"""
+
+import asyncio
+import time
+
+import _env
+
+env = _env.boot()
+ck = _env.Checker()
+B = _env.APPID_B
+config = env.m('config')
+period = env.m('quota.period')
+sync = env.m('sync')
+lifecycle = env.m('lifecycle')
+commands = env.m('commands')
+enforcer = env.m('quota.enforcer')
+framework = env.m('framework')
+IDMAP = env.m('store.idmap').IDMAP
+RECORDS = env.m('quota.records').RECORDS
+RUNTIME = env.m('store.runtime').RUNTIME
+STATS = env.m('store.stats').STATS
+
+GA1, GA2, GX = 'GA1000000000000000000000000000001', 'GA2000000000000000000000000000002', 'GX0000000000000000000000000000009'
+GB1, GB2, GBX = 'GB1000000000000000000000000000001', 'GB2000000000000000000000000000002', 'GBX000000000000000000000000000009'
+PA = {i: f'PA{i}00000000000000000000000000000{i}' for i in range(1, 10)}
+PB = {i: f'PB{i}00000000000000000000000000000{i}' for i in range(1, 10)}
+B_OF = {PA[i]: PB[i] for i in PA}
+
+reports = []
+_orig_report = framework.report
+framework.report = lambda content, **kw: (reports.append(content), _orig_report(content, **kw))
+sync.DEBOUNCE = 0.05
+sync.RETRY_DELAY = 0.05
+
+_env.write_config(env, ranking_groups=[GA1, GA2])
+_env.make_framework_db(env.fw_db,
+                       users={PA[1]: '玩家一', PA[2]: '玩家二', PA[3]: '玩家三', PA[4]: '玩家四'},
+                       groups={GA1: '排位一群', GA2: '排位二群'},
+                       members={GA1: [PA[1], PA[2], PA[3], PA[4]], GA2: [PA[2], PA[3]]})
+sender = env.bot_b.sender
+sender.members = {GB1: {PB[1]: 'member', PB[2]: 'member', PB[3]: 'member'}, GB2: {PB[2]: 'member', PB[9]: 'member'}}
+sender.unions = {PB[9]: PA[9]}
+
+cfg = config.get()
+p = period.current(cfg)
+base = max(p.start_ts + 5, time.time() - 600)
+for k in range(4):
+    _env.insert_match(env.lgtbot_db, '游戏甲', GA1, [(PA[1], 10 + k, 1, 1, 0.1), (PA[3], 5, -1, -1, -0.1)], ts=base + k)
+_env.insert_match(env.lgtbot_db, '游戏乙', GA2, [(PA[2], 3, 0, 0, 0.0), (PA[3], 3, 0, 0, 0.0)], ts=base + 5)
+_env.insert_match(env.lgtbot_db, '游戏乙', GX, [(PA[2], 3, 0, 0, 0.0), (PA[4], 1, 0, 0, 0.0)], ts=base + 6)
+
+
+async def wait_sync(prev_ts, timeout=6.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        await asyncio.sleep(0.05)
+        last = RUNTIME.last_sync or {}
+        if last.get('ts', 0) > prev_ts and not sync.SYNC.running and not sync.SYNC._handle:
+            return last
+    return RUNTIME.last_sync or {}
+
+
+async def feed(ev):
+    out = await env.hooks.pipeline('before_event', ev)
+    ck.check(out is ev, 'before_event 钩子原样返回事件')
+
+
+def gameover_event(ordered, b_gid, union_group, msg_id, mention_map=None, recorded=True, author=_env.LGTBOT_IN_B):
+    mm = mention_map or B_OF
+    text = _env.gameover_text(ordered, lambda u: mm.get(u, u), recorded=recorded)
+    mentions = [{'id': mm.get(u, u), 'member_openid': mm.get(u, u), 'bot': False, 'member_role': 'member',
+                 'username': 'x', 'scope': 'single'} for u, *_ in ordered]
+    return _env.group_msg(env, b_gid=b_gid, union_group=union_group, author_id=author, bot=True,
+                          username='LGTBot', content=text, mentions=mentions, msg_id=msg_id)
+
+
+async def main():
+    t0 = time.time()
+    await lifecycle.start()
+    last = await wait_sync(t0)
+    print('[启动与基线]')
+    ck.eq(last.get('error'), '', f'首次同步成功 {last}')
+    ck.eq(RUNTIME.last_processed, 6, '首次运行以最大对局 id 为基线')
+    ck.eq(len(sender.mutes), 0, '基线不追溯禁言')
+    ck.check(env.hooks.has('before_event'), '已挂 before_event 钩子')
+
+    print('[映射学习]')
+    await feed(_env.group_msg(env, b_gid=GB2, union_group=GA2, author_id=PB[2], union=PA[2], content='来一把'))
+    ck.eq(IDMAP.group_of(B, GA2), GB2, '从 union_group_openid 学到群映射')
+    ck.eq(IDMAP.member_of(B, PA[2]), PB[2], '从 author.union_openid 学到玩家映射')
+    other_bot = _env.event({'op': 0, 't': 'GROUP_MESSAGE_CREATE', 'id': 'x', 'd': {
+        'author': {'id': 'ZZ', 'member_openid': 'ZZ', 'union_openid': 'UZ'}, 'group_openid': 'GZ', 'content': 'hi',
+        'union_group_openid': 'UGZ', 'id': 'm1'}}, appid=_env.APPID_A)
+    await feed(other_bot)
+    ck.eq(IDMAP.group_of(_env.APPID_A, 'UGZ'), '', '不学习未绑定机器人的事件')
+    weird = _env.event({'op': 0, 't': 'GROUP_MESSAGE_CREATE', 'id': 'x', 'd': {'author': None, 'content': None}})
+    await feed(weird)
+
+    print('[游戏结束 → 同步 → 禁言]')
+    mid, ordered = _env.insert_match(env.lgtbot_db, '游戏甲', GA1, [(PA[1], 30, 5, 3, 1.25), (PA[2], 10, -5, -3, -1.25)],
+                                     ts=time.time())
+    prev = RUNTIME.last_sync.get('ts', 0)
+    await feed(gameover_event(ordered, GB1, GA1, 'MSG-GO-1'))
+    last = await wait_sync(prev)
+    ck.eq((last.get('error'), last.get('new')), ('', 1), f'同步拿到新对局 {last}')
+    ck.eq(IDMAP.member_of(B, PA[1]), PB[1], '按写库段顺序学到只点按钮参赛的玩家')
+    ck.eq(IDMAP.group_of(B, GA1), GB1, '游戏结束消息带来群映射')
+    mutes = [(g, m[0]['member_openid'], m[0]['op']) for g, m in sender.mutes]
+    ck.eq(mutes, [(GB1, PB[1], 'add')], '只在玩家所在的排位群禁言')
+    ck.eq(sender.mutes[0][1][0]['mute_expire_at'], period.rfc3339(period.current(config.get()).end), '禁言到下一个刷新时刻')
+    ck.check((GB2, PB[1]) in sender.member_queries, '其他排位群先查成员')
+    ck.check((GB1, PB[1]) not in sender.member_queries, '对局所在群不查成员')
+    ck.eq(RECORDS.capped[PA[1]]['groups'][GA1]['status'], 'muted', '记录已禁言')
+    ck.eq(RECORDS.capped[PA[1]]['groups'][GA2]['status'], 'not_member', '不在群内只记警告')
+    ck.check(PA[2] not in RECORDS.capped, '未达上限的玩家不记录')
+    ck.eq(len(sender.sent), 1, '合并成一条提示')
+    note = sender.sent[0] if sender.sent else {}
+    ck.eq((note.get('group'), note.get('msg_id')), (GB1, 'MSG-GO-1'), '提示回复到游戏结束消息')
+    ck.check(f'<@{PB[1]}>' in (note.get('content') or '') and '5 局上限' in note.get('content', ''), f'提示内容 {note}')
+    ck.check(f'<@{PB[2]}>' not in (note.get('content') or ''), '未达上限的玩家不出现在提示里')
+    ck.eq(STATS.get('mutes'), 1, '禁言计数')
+
+    print('[监听过滤]')
+    before = len(sender.sent), STATS.get('gameovers')
+    await feed(gameover_event(ordered, GBX, 'UNKNOWN_GROUP_X', 'MSG-X'))
+    await feed(gameover_event(ordered, GB1, GA1, 'MSG-Y', author='SOME_OTHER_BOT'))
+    await feed(gameover_event(ordered, GB1, GA1, 'MSG-Z', recorded=False))
+    await asyncio.sleep(0.3)
+    ck.eq(STATS.get('gameovers'), before[1] + 1, '非排位群 / 其他机器人不计，不记录的对局只计数')
+    ck.eq(len(sender.sent), before[0], '以上都不触发提示')
+
+    print('[入群检查]')
+    join = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:abc',
+                       'd': {'group_openid': GB2, 'member_openid': PB[1], 'timestamp': 1}}, sender=sender)
+    await commands.on_member_add(join, None)
+    ck.eq(sender.mutes[-1][0], GB2, '已达上限的玩家入群即禁言')
+    ck.eq(RECORDS.capped[PA[1]]['groups'][GA2]['status'], 'muted', '入群禁言后记录更新')
+    ck.check(sender.replies and sender.replies[-1]['event_type'] == 'GROUP_MEMBER_ADD'
+             and '额度已用完' in sender.replies[-1]['content'], f'入群提示 {sender.replies[-1:]}')
+    join2 = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:def',
+                        'd': {'group_openid': GB2, 'member_openid': PB[3], 'union_openid': PA[3], 'timestamp': 1}},
+                       sender=sender)
+    await commands.on_member_add(join2, None)
+    ck.eq(IDMAP.member_of(B, PA[3]), PB[3], '入群事件的 union_openid 学进映射')
+    ck.eq((sender.mutes[-1][0], sender.mutes[-1][1][0]['member_openid']), (GB2, PB[3]),
+          '基线前就打满的玩家入群同样禁言（每次按缓存重新判断）')
+    n_mutes = len(sender.mutes)
+    join_ok = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:mno',
+                          'd': {'group_openid': GB2, 'member_openid': PB[4], 'union_openid': PA[4], 'timestamp': 1}},
+                         sender=sender)
+    await commands.on_member_add(join_ok, None)
+    ck.eq(len(sender.mutes), n_mutes, '未达上限的玩家入群不禁言')
+    join3 = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:ghi',
+                        'd': {'group_openid': GB2, 'member_openid': PB[9], 'timestamp': 1}}, sender=sender)
+    await commands.on_member_add(join3, None)
+    ck.eq(IDMAP.member_of(B, PA[9]), PB[9], '没有 union 时用成员接口补查')
+    join4 = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:jkl',
+                        'd': {'group_openid': GBX, 'member_openid': PB[1], 'timestamp': 1}}, sender=sender)
+    await commands.on_member_add(join4, None)
+    ck.eq(len(sender.mutes), n_mutes, '非排位群入群不处理')
+
+    print('[玩家指令]')
+    cmd = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[1], union=PA[1], content='我的排位',
+                         et='GROUP_AT_MESSAGE_CREATE')
+    await commands.my_rank(cmd, None)
+    reply = sender.replies[-1]['content']
+    ck.check('排位对局：共 5 局' in reply and '额度已用完' in reply and '一位次数：5 次，一位率 100.0%' in reply,
+             f'个人数据 {reply!r}')
+    ck.check(f'<@{PB[1]}>' in reply, '群里回复 @ 本人')
+    cmd2 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id='NOBODY', union='', content='我的排位')
+    await commands.my_rank(cmd2, None)
+    ck.check('未能识别你的身份' in sender.replies[-1]['content'], '没有 union 也没映射时说明原因')
+    cmd3 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[4], union=PA[4], content='排位额度')
+    await commands.my_rank(cmd3, None)
+    ck.check('还没有排位对局记录' in sender.replies[-1]['content'], '没打过排位的玩家')
+
+    print('[没配上的游戏结束消息]')
+    bogus = [(PA[3], 99, 9, 9, 9.0), (PA[4], 1, -9, -9, -9.0)]
+    prev = RUNTIME.last_sync.get('ts', 0)
+    await feed(gameover_event(bogus, GB1, GA1, 'MSG-BOGUS'))
+    for _ in range(60):
+        await asyncio.sleep(0.05)
+        if not sync.SYNC.pending and not sync.SYNC.running and not sync.SYNC._handle:
+            break
+    ck.eq(sync.SYNC.pending, 0, '重试几次后放弃')
+    ck.check(all(s['msg_id'] != 'MSG-BOGUS' for s in sender.sent), '配不上的消息不发提示')
+
+    print('[禁言失败如实提示]')
+    ok, errors, _ = config.save({'period_limit': 1})
+    sender.mute_error = {'err_code': 11233, 'message': '机器人不是群管理员'}
+    mid2, ordered2 = _env.insert_match(env.lgtbot_db, '游戏丙', GA1, [(PA[3], 8, 2, 2, 0.5), (PA[4], 2, -2, -2, -0.5)],
+                                       ts=time.time())
+    prev = RUNTIME.last_sync.get('ts', 0)
+    await feed(gameover_event(ordered2, GB1, GA1, 'MSG-GO-2'))
+    await wait_sync(prev)
+    content = sender.sent[-1]['content'] if sender.sent else ''
+    ck.check(sender.sent and sender.sent[-1]['msg_id'] == 'MSG-GO-2', '第二局也回复提示')
+    ck.check('禁言失败' in content and '机器人不是群管理员' in content, f'提示写明禁言失败原因 {content!r}')
+    ck.check(any('排位禁言失败' in r for r in reports), '失败写进框架报错记录')
+    ck.eq(RECORDS.capped[PA[3]]['groups'][GA1]['status'], 'failed', '记录失败状态')
+    sender.mute_error = None
+
+    print('[面板动作]')
+    res = await enforcer.unmute(PA[1])
+    ck.check(res['ok'] and sender.mutes[-1][1][0]['op'] == 'del', f'手动解除禁言 {res}')
+    ck.eq(RECORDS.capped[PA[1]]['groups'][GA1]['status'], 'unmuted', '解除后记录状态')
+    res = await enforcer.enforce_period()
+    ck.check(res['ok'], f'检查本时段并补禁 {res}')
+
+    print('[重启续接]')
+    await lifecycle.stop()
+    ck.check(not env.hooks.has('before_event'), '卸载时摘掉钩子')
+    config.save({'period_limit': 5})
+    # 上一步上限为 1 时的「补禁」把玩家二也记成了达上限,这里从磁盘记录里去掉,好验证停机补检
+    RECORDS.load()
+    RECORDS.capped.pop(PA[2], None)
+    RECORDS.save(force=True)
+    for k in range(3):
+        _env.insert_match(env.lgtbot_db, '游戏乙', GA2, [(PA[2], 6, 1, 1, 0.3), (PA[3], 1, -1, -1, -0.3)],
+                          ts=time.time() + k * 0.01)
+    IDMAP.users.clear()
+    RECORDS.capped.clear()
+    n_mutes = len(sender.mutes)
+    t1 = time.time()
+    await lifecycle.start()
+    last = await wait_sync(t1)
+    ck.eq(last.get('new'), 3, f'补检停机期间结束的对局 {last}')
+    ck.eq(IDMAP.member_of(B, PA[1]), PB[1], '映射从磁盘恢复')
+    ck.check(PA[1] in RECORDS.capped, '达上限记录从磁盘恢复')
+    ck.check(PA[2] in RECORDS.capped, '停机期间达上限的玩家补做禁言')
+    new_mutes = [(g, m[0]['member_openid']) for g, m in sender.mutes[n_mutes:]]
+    ck.check((GB2, PB[2]) in new_mutes and (GB1, PB[2]) in new_mutes, f'两个排位群都禁言 {new_mutes}')
+    ck.eq(RECORDS.capped[PA[2]]['source'], 'catchup', '来源记为补检')
+    await lifecycle.stop()
+
+
+asyncio.run(main())
+ck.done()

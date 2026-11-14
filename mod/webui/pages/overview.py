@@ -1,0 +1,118 @@
+"""「概览」标签:运行检查清单、排位群映射、最近同步与游戏结束消息。"""
+
+from __future__ import annotations
+
+import os
+import time
+
+from ... import config, framework, paths, ranking, sync
+from ...quota import enforcer
+from ...quota import period as period_mod
+from ...store import cache as cache_mod
+from ...store import names as names_mod
+from ...store.idmap import IDMAP
+from ...store.runtime import RUNTIME
+from .common import iso
+
+
+def _check(level: str, title: str, detail: str) -> dict:
+    return {'level': level, 'title': title, 'detail': detail}
+
+
+def data() -> dict:
+    cfg = config.get()
+    c = cache_mod.current()
+    n = names_mod.current()
+    checks = []
+
+    checks.append(_check('ok' if RUNTIME.hook_registered else 'err', '消息监听',
+                         '已挂到框架 before_event 钩子，在「屏蔽其他机器人」过滤之前读取消息'
+                         if RUNTIME.hook_registered else '钩子未注册，收不到 LGTBot 的消息'))
+
+    bound = framework.bound_appids()
+    bot_names = {b['appid']: b['name'] for b in framework.bots()}
+    if bound:
+        checks.append(_check('ok', '插件绑定机器人', '、'.join(f'{bot_names.get(a, a)}（{a}）' for a in sorted(bound))))
+    else:
+        checks.append(_check('warn', '插件绑定机器人',
+                             '未绑定，对全部机器人生效；建议在框架「插件管理」里只绑定本插件使用的机器人'))
+
+    listener = enforcer.listener_appid()
+    if listener:
+        ignore = framework.bot_setting(listener, 'non_at_message.ignore_bot_sender', True)
+        checks.append(_check('ok', '屏蔽其他机器人',
+                             f'机器人 {listener} 的「屏蔽其他机器人」{"已开启" if ignore else "已关闭"}；'
+                             '本插件经 before_event 钩子监听，两种设置下都能收到 LGTBot 的消息'))
+
+    target = cfg['listen_bot_openid']
+    checks.append(_check('ok' if target else 'err', '监听对象',
+                         f'LGTBot openid：{target}' if target else '未配置要监听的 LGTBot openid（配置页可从最近看到的机器人里选）'))
+
+    if RUNTIME.last_union_seen:
+        checks.append(_check('ok', 'union 映射', f'最近一次收到带 union_group_openid 的消息：{iso(RUNTIME.last_union_seen, cfg)}'))
+    else:
+        checks.append(_check('warn', 'union 映射', '还没收到过带 union_group_openid 的消息；需要本插件机器人开通 union_openid 权限，'
+                                                  '并在排位群开启接收全部消息'))
+
+    groups = ranking.resolved(cfg)
+    checks.append(_check('ok' if groups else 'err', '排位群', f'已配置 {len(groups)} 个' if groups else '未配置排位群'))
+
+    db_path = paths.resolve(cfg['lgtbot_db_path'])
+    if os.path.isfile(db_path):
+        st = os.stat(db_path)
+        checks.append(_check('ok', 'lgtbot.db', f'{db_path}（{st.st_size / 1024:.0f} KB，修改于 {iso(st.st_mtime, cfg)}）'))
+    else:
+        checks.append(_check('err', 'lgtbot.db', f'文件不存在：{db_path}'))
+
+    if not cfg['lgtbot_appid']:
+        checks.append(_check('err', '主框架用户库', '未配置 LGTBot 机器人 appid，昵称与群名无法读取'))
+    elif n.error:
+        checks.append(_check('warn', '主框架用户库', n.error))
+    elif n.refreshed_at:
+        src = '框架只读连接' if n.source == 'log_service' else '直接读取文件'
+        checks.append(_check('ok', '主框架用户库', f'{src}；昵称 {len(n.players)} 个、群名 {len(n.groups)} 个，'
+                                                   f'刷新于 {iso(n.refreshed_at, cfg)}'))
+
+    api = RUNTIME.api or {}
+    if api.get('running'):
+        checks.append(_check('ok', '查询 API', f'运行中：http://{api.get("host")}:{api.get("port")}/'))
+    elif api.get('disabled'):
+        checks.append(_check('warn', '查询 API', '已在配置中关闭'))
+    else:
+        checks.append(_check('err', '查询 API', api.get('error') or '未运行'))
+
+    for w in config.warnings():
+        checks.append(_check('warn', '配置项', w))
+
+    group_rows = []
+    for gid in groups:
+        mapped = {a: IDMAP.group_of(a, gid) for a in IDMAP.appids() if IDMAP.group_of(a, gid)}
+        group_rows.append({'a_gid': gid, 'name': n.groups.get(gid, ''), 'mapped': mapped,
+                           'matches': c.group_counts.get(gid, 0)})
+
+    p = period_mod.current(cfg)
+    last_sync = dict(RUNTIME.last_sync or {})
+    if last_sync.get('ts'):
+        last_sync['time'] = iso(last_sync['ts'], cfg)
+    last_go = dict(RUNTIME.last_gameover or {})
+    if last_go.get('ts'):
+        last_go['time'] = iso(last_go['ts'], cfg)
+        last_go['group_name'] = n.groups.get(last_go.get('a_gid', ''), '')
+    snap = dict(RUNTIME.snapshot or {})
+    if snap.get('copied_at'):
+        snap['time'] = iso(snap['copied_at'], cfg)
+    return {
+        'checks': checks,
+        'groups': group_rows,
+        'cache': {'matches': len(c.matches), 'players': len(c.players), 'max_id': c.max_id,
+                  'total_rows': c.total_rows, 'built_at': iso(c.built_at, cfg)},
+        'period': {'start': iso(p.start_ts, cfg), 'end': iso(p.end_ts, cfg),
+                   'until': period_mod.fmt_clock(p.end, cfg), 'limit': cfg['period_limit']},
+        'last_sync': last_sync,
+        'last_gameover': last_go,
+        'snapshot': snap,
+        'syncing': sync.SYNC.running,
+        'pending': sync.SYNC.pending,
+        'last_processed': RUNTIME.last_processed,
+        'now': iso(time.time(), cfg),
+    }
