@@ -1,5 +1,7 @@
 # LGTBot 排位赛
 
+[![tests](https://github.com/tiedanGH/LGTBot_Ranked/actions/workflows/tests.yml/badge.svg)](https://github.com/tiedanGH/LGTBot_Ranked/actions/workflows/tests.yml)
+
 ElainaBot 插件。挂在**与 LGTBot 不同的机器人**上，负责 LGTBot 排位赛的数据与比赛管理：监听 LGTBot 在排位群发出的「游戏结束」消息，复制 lgtbot.db 后刷新缓存，按时段限制每位玩家的排位局数并自动禁言，同时提供玩家指令、Web 面板与对外查询 API。
 
 不依赖、也不修改 LGTBot 主插件，只读取它产生的数据。
@@ -137,6 +139,7 @@ LGTBot_Ranked/
 │   ├── api/                server.py HTTP 服务器 / payload.py 返回数据 / README.md / example_response.json
 │   ├── ops/                updater.py 在线更新（git 检查 / 拉取 / 强制更新 / 初始化仓库）
 │   └── webui/              main.py 页面与路由 / pages/ 各标签数据 / templates/ 页面模板
+├── .github/workflows/      tests.yml：推送与 PR 时自动跑测试
 ├── tests/                  测试（不同步到运行目录）
 └── tools/sync_to_test.sh   同步到测试环境并校验 SHA1
 ```
@@ -150,5 +153,7 @@ FRAMEWORK_ROOT=<框架根目录> python tests/run_all.py
 ```
 
 默认测试 `<框架根目录>/plugins/LGTBot_Ranked`（同步过去的那份）；加 `PLUGIN_DIR=<插件目录>` 可直接测工作区，带子串参数可只跑部分用例（如 `python tests/run_all.py flow`）。
+
+推送到 main 或向 main 发 PR 时，GitHub Actions 会检出框架仓库最新的 main，把插件放进它的 `plugins/LGTBot_Ranked`，分别用 Python 3.11 与 3.13 跑全部测试（`.github/workflows/tests.yml`）；也可以在 Actions 页手动运行。
 
 把已提交的改动同步到测试环境：`bash tools/sync_to_test.sh <测试环境框架的 plugins 目录>`（也可用环境变量 `TEST_PLUGINS`）。

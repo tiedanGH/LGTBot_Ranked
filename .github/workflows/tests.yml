@@ -1,0 +1,50 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:   # 框架更新后可在 Actions 页手动跑一次，确认仍然兼容
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 框架支持的最低版本与当前常用版本
+        python-version: ['3.11', '3.13']
+    steps:
+      - name: Checkout ElainaBot_v2 framework
+        uses: actions/checkout@v7
+        with:
+          repository: ElainaCore/ElainaBot_v2
+          path: ElainaBot_v2
+
+      - name: Checkout LGTBot_Ranked plugin
+        uses: actions/checkout@v7
+        with:
+          path: ElainaBot_v2/plugins/LGTBot_Ranked
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: ElainaBot_v2/requirements.txt
+
+      - name: Install framework dependencies
+        run: pip install -r ElainaBot_v2/requirements.txt
+
+      - name: Run tests
+        # 插件放在框架的 plugins/ 下，run_all.py 默认测的就是这份
+        working-directory: ElainaBot_v2
+        env:
+          FRAMEWORK_ROOT: ${{ github.workspace }}/ElainaBot_v2
+          PYTHONUNBUFFERED: '1'
+        run: python plugins/LGTBot_Ranked/tests/run_all.py

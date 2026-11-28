@@ -5,7 +5,7 @@
 #   TEST_PLUGINS=<测试环境框架的 plugins 目录> bash tools/sync_to_test.sh
 #
 # 目录只从参数或环境变量取，仓库里不写本机路径。
-# 只同步 git 已跟踪的文件；tests/ 与 tools/ 不同步：框架每 2 秒递归扫插件目录，任何不以 _ 开头的
+# 只同步 git 已跟踪的文件；.github/（CI 配置）运行用不到，tests/ 与 tools/ 也不同步：框架每 2 秒递归扫插件目录，任何不以 _ 开头的
 # .py 增删改都会热重载整个插件（core/plugin/_watcher.py），测试文件留在运行目录里会让改一行用例就重载
 # 一次插件。测试指向测试环境副本载入插件，用不着运行目录里那份。
 # 测试环境的 data/ 运行数据原样保留；仓库里已删除的文件在测试目录一并删除。
@@ -33,7 +33,7 @@ mapfile -d '' -t tracked < <(git_q ls-files -z)
 files=()
 skipped=0
 for rel in "${tracked[@]}"; do
-    case "$rel" in tests/*|tools/*) skipped=$((skipped + 1)); continue ;; esac
+    case "$rel" in tests/*|tools/*|.github/*) skipped=$((skipped + 1)); continue ;; esac
     files+=("$rel")
 done
 
@@ -61,4 +61,4 @@ for rel in "${files[@]}"; do
     fi
     ok=$((ok + 1))
 done
-echo "✓ $NAME  ${ok}/${#files[@]} 个文件 SHA1 一致（tests/ tools/ 下 ${skipped} 个不同步）→ $DEST"
+echo "✓ $NAME  ${ok}/${#files[@]} 个文件 SHA1 一致（tests/ tools/ .github/ 下 ${skipped} 个不同步）→ $DEST"

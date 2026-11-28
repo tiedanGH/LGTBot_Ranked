@@ -20,7 +20,7 @@
 
 ## 2. 开发流程
 
-- **每次改完都要提交，并同步到测试环境**：`bash tools/sync_to_test.sh <测试环境框架的 plugins 目录>`（也可用环境变量 `TEST_PLUGINS`）。脚本拒绝在有未提交改动时运行、只同步 git 已跟踪文件、`tests/` 与 `tools/` 不同步、删除测试目录里仓库已不存在的文件、逐文件 SHA1 校验，`data/` 原样保留
+- **每次改完都要提交，并同步到测试环境**：`bash tools/sync_to_test.sh <测试环境框架的 plugins 目录>`（也可用环境变量 `TEST_PLUGINS`）。脚本拒绝在有未提交改动时运行、只同步 git 已跟踪文件、`tests/`、`tools/` 与 `.github/` 不同步、删除测试目录里仓库已不存在的文件、逐文件 SHA1 校验，`data/` 原样保留
 - 同步测试环境不等于上线；上线与推送都由用户操作
 - **本机路径、服务器地址与路径一律不写进仓库**（代码、注释、测试、文档都不行）；脚本和测试要用的目录通过命令行参数或环境变量传入
 - 用户常在 IDE 里同时编辑工作区文件：动手前先看 `git diff`，用户的删改与格式调整一律保留
@@ -43,7 +43,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 ```
 
 - 标题全英文、冒号后小写开头、祈使句、≤60 字符、不加句号；不写 `feat:` / `fix:` 这类约定式前缀
-- 前缀 = 本次改动的**功能域**，与动了哪些文件无关：`listener`（游戏结束监听 / 钩子）/ `sync`（同步与配对）/ `quota`（额度、禁言、入群检查）/ `api`（查询 API）/ `webui`（面板）/ `config`（配置体系）/ `idmap`（跨机器人 id 映射）/ `command`（玩家指令）/ `ci`（测试与工具）/ `doc`（单独改文档）；跨功能域的大特性无前缀
+- 前缀 = 本次改动的**功能域**，与动了哪些文件无关：`listener`（游戏结束监听 / 钩子）/ `sync`（同步与配对）/ `quota`（额度、禁言、入群检查）/ `api`（查询 API）/ `webui`（面板）/ `config`（配置体系）/ `idmap`（跨机器人 id 映射）/ `command`（玩家指令）/ `ci`（测试、CI 与工具）/ `doc`（单独改文档）；跨功能域的大特性无前缀
 - 正文用中文写**改了什么、怎么改的**；一条一行，不在句中换行；不写修改前的表现、不举例、不写具体数据
 - 单文件小改只写标题；跨文件 / 行为有变化必须写正文
 - 结尾保留 `Co-Authored-By`，署名填本次实际使用的模型
@@ -58,7 +58,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 
 - **小版本**：提交涉及插件主逻辑时，除非用户明确说不动版本号，**把小版本 +1**（`1.0.0` → `1.0.1`），和改动放在同一个 commit 里，不单独提交；有正文时最后一条写 `- 更新版本至 v1.0.1`（只写标题的提交不为它单独加正文）
 - **主逻辑**：插件运行时加载或执行的代码 —— `main.py`、`mod/`（含面板模板）；一个提交里只要有一处主逻辑改动就照常 +1
-- **不动版本号**：不进入插件运行的改动 —— 测试（`tests/`）、工具脚本（`tools/`）、文档（README / CLAUDE.md / API 文档等）与注释；修正提交（amend）也不再重复 +1
+- **不动版本号**：不进入插件运行的改动 —— 测试（`tests/`）、工具脚本（`tools/`）、CI 配置（`.github/`）、文档（README / CLAUDE.md / API 文档等）与注释；修正提交（amend）也不再重复 +1
 - **大版本**：用户要求时才升（`1.0.x` → `1.1.0`，小版本归零），**单独一个 commit**，只改版本号，标题 `bump version to 1.1.0`
 - **发布版本不需要编写 release 文本**
 - **不打 tag**：tag 一律由用户手动添加
@@ -130,6 +130,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - 入口 `main.py` 只做四件事：元数据、捕获 PluginContext、注册 handler、`on_load` / `on_unload`；逻辑一律放 `mod/`
 - 按功能拆子包：`listener/` 监听、`store/` 数据、`quota/` 额度与禁言、`api/` 查询 API、`webui/` 面板、`ops/` 运维（在线更新）；新功能先放进最契合的子包，职责明显独立才新建文件
 - 对 `core.*` 的运行期依赖集中在 `mod/framework.py`（`@handler` 装饰器与 `web_pages` 注册除外）
+- 语法与标准库用法要兼容框架支持的最低版本 Python 3.11（CI 同时在 3.11 与 3.13 上跑测试）
 - 路径一律 `paths.data_file(...)` / `paths.DATA_DIR` 属性访问，不要 from-import 成常量（测试靠改 `paths.DATA_DIR` 重定向）；import 时不落盘
 - 每个 `.py` 顶部有简明 docstring 说明职责；注释只写代码看不出来的原因，不保留排查过程，不提旧版本行为
 - 面向玩家 / 面板的中文文案用全角标点；不在任何回复里回显用户输入
@@ -146,6 +147,8 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
   ```
 - 默认测试 `<框架根目录>/plugins/LGTBot_Ranked`，即**同步到测试环境的那份**（证明部署副本是好的）；开发中可加 `PLUGIN_DIR=<工作区目录>` 测工作区
 - 工装 `tests/_env.py` 复用框架真实 `core` 包，只把 `core.application` 换成假应用；全部落盘进临时目录，**绝不能在工作区或测试环境生成 `data/`**
+- **CI**：`.github/workflows/tests.yml` 在推送到 main、向 main 发 PR 时自动跑全部测试，也可在 Actions 页手动触发（框架更新后用来确认兼容）：检出框架仓库 `ElainaCore/ElainaBot_v2` 最新的 main，把本仓库放到它的 `plugins/LGTBot_Ranked`，装框架的 `requirements.txt` 后分别用 Python 3.11 与 3.13 执行 `tests/run_all.py`
+- CI 里只有干净的框架检出（配置只有示例文件）和框架依赖：测试不能依赖框架配置文件、真实数据、外网或 secrets；测试要用到框架依赖以外的第三方包时，同步在 workflow 里安装
 - 改动行为时同步补测试
 
 ---

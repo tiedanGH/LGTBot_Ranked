@@ -31,7 +31,7 @@ if os.path.normpath(target) != os.path.normpath(WORKSPACE):
     for path in glob.glob(os.path.join(WORKSPACE, '**', '*'), recursive=True):
         rel = os.path.relpath(path, WORKSPACE)
         top = rel.split(os.sep)[0]
-        if os.path.isdir(path) or top in ('.git', 'tests', 'tools', 'data', '.idea') or '__pycache__' in rel:
+        if os.path.isdir(path) or top in ('.git', '.github', 'tests', 'tools', 'data', '.idea') or '__pycache__' in rel:
             continue
         other = os.path.join(target, rel)
         if not os.path.isfile(other) or _sha1(other) != _sha1(path):
