@@ -43,17 +43,13 @@
       return `<div class="help">实际路径：<span class="mono">${esc(db.resolved)}</span> `
            + (db.exists ? '<span class="badge ok">存在</span>' : '<span class="badge err">不存在</span>') + '</div>';
     }
-    if (f.key === 'lgtbot_appid') {
-      const bots = (data.bots || []).map(b => `<button type="button" class="chip" data-fill="${esc(f.key)}" data-value="${esc(b.appid)}">`
-                                             + `${esc(b.name)}（${esc(b.appid)}）</button>`).join('');
-      return bots ? `<div class="chips">${bots}</div>` : '';
-    }
     return '';
   }
 
   function fieldCell(f, value) {
     return `<div class="field"><label class="label" for="cf-${esc(f.key)}">${esc(f.label)}</label>${fieldInput(f, value)}`
-         + `<div class="help">${esc(f.help)}</div>${extraHelp(f)}<div class="err-msg" id="cf-err-${esc(f.key)}"></div></div>`;
+         + (f.help ? `<div class="help">${esc(f.help)}</div>` : '')
+         + `${extraHelp(f)}<div class="err-msg" id="cf-err-${esc(f.key)}"></div></div>`;
   }
 
   function renderForm() {
@@ -69,6 +65,15 @@
   }
 
   function renderHelpers() {
+    const appBots = data.bots || [];
+    const current = String(data.values.lgtbot_appid || '');
+    document.getElementById('cf-appbots').innerHTML = appBots.length
+      ? '<tr><th>机器人</th><th>appid</th><th></th></tr>'
+        + appBots.map(b => `<tr><td>${esc(b.name)}</td><td class="mono">${esc(b.appid)}</td><td class="nowrap">${String(b.appid) === current
+            ? '<span class="badge ok">当前</span>'
+            : `<button type="button" class="btn small" data-fill="lgtbot_appid" data-value="${esc(b.appid)}">填入</button>`}</td></tr>`).join('')
+      : '<tr><td class="empty">主框架里还没有配置机器人</td></tr>';
+
     const bots = data.seen_bots || [];
     document.getElementById('cf-bots').innerHTML = bots.length
       ? '<tr><th>机器人</th><th>openid（本插件机器人视角）</th><th>最近</th><th></th></tr>'

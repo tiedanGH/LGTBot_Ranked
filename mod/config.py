@@ -23,18 +23,15 @@ class Field:
     default: object
     kind: str        # str / appid / openid / path / lines / int / hours / bool / host
     label: str
-    help: str
+    help: str = ''
     min: int = 0
     max: int = 0
 
 
 FIELDS: tuple[Field, ...] = (
-    Field('lgtbot_appid', '', 'appid', 'LGTBot 机器人 appid',
-          '读取它在主框架里的用户库（昵称 / 群名 / 群成员），头像链接也按它生成'),
-    Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径',
-          '相对框架根目录或绝对路径；插件只把它复制到自己的 data/ 再查询，从不直接查询原库'),
-    Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid',
-          'LGTBot 机器人在【本插件机器人】视角下的 openid（群消息 author.id）；机器人没有 union_openid，只能填这个'),
+    Field('lgtbot_appid', '', 'appid', 'LGTBot 机器人 appid', '读取它在主框架里的用户库（昵称 / 群名 / 群成员），生成头像链接'),
+    Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径'),
+    Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid', 'LGTBot 机器人在【本插件机器人】视角下的 openid'),
     Field('ranking_groups', [], 'lines', '排位群',
           '每行一个群 openid，填 LGTBot 机器人视角的 id（即本插件机器人收到的 union_group_openid），行内 # 之后可写备注'),
     Field('period_limit', 5, 'int', '单时段对局上限',
@@ -43,8 +40,7 @@ FIELDS: tuple[Field, ...] = (
           '整点，逗号分隔，按服务器本地时间；每到一个刷新时刻额度重置为上限'),
     Field('mute_enabled', True, 'bool', '达到上限自动禁言',
           '打满上限后在全部排位群禁言到下一个刷新时刻（需要本插件机器人是群管理员）'),
-    Field('notice_enabled', True, 'bool', '禁言后发提示',
-          '在对局结束的群里合并发一条额度用完提示；新入群被禁言时也提示'),
+    Field('notice_enabled', True, 'bool', '禁言后发提示', '在对局结束的群里合并发一条额度用完提示，新入群被禁言时也提示'),
     Field('api_enabled', True, 'bool', '开启查询 API', '独立 HTTP 服务器，GET 访问，无需验证'),
     Field('api_host', '0.0.0.0', 'host', 'API 监听地址', '0.0.0.0 对外开放；只给本机用就填 127.0.0.1'),
     Field('api_port', 18090, 'int', 'API 端口', '修改后自动重启 API 服务器', 1, 65535),
@@ -174,7 +170,7 @@ def render(clean: dict) -> str:
              '# 面板「配置」标签可视化编辑；直接改本文件保存后几秒内自动生效', '']
     for f in FIELDS:
         value = clean.get(f.key, f.default)
-        lines.append(f'# {f.label}：{f.help}')
+        lines.append(f'# {f.label}：{f.help}' if f.help else f'# {f.label}')
         if f.kind == 'lines':
             if value:
                 lines.append(f'{f.key}:')

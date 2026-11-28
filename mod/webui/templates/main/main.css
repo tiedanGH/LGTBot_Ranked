@@ -152,13 +152,6 @@ dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; ma
 dl.kv dt { color: var(--muted); }
 dl.kv dd { margin: 0; word-break: break-all; }
 
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.chip {
-  border: 1px solid var(--border); background: var(--soft); color: var(--text); border-radius: 999px;
-  padding: 3px 10px; font-size: 12px; cursor: pointer;
-}
-.chip:hover { border-color: var(--accent); color: var(--accent); }
-
 /* 配置表单:一行可放多项(cols-N),窄屏在下方 @media 里拆回一项一行 */
 .form-row {
   display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 12px 28px;

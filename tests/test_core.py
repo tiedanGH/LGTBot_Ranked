@@ -52,6 +52,7 @@ ck.check(config.check_reload() is None, '坏文件没再改动时不反复重读
 config.save({'ranking_groups': ''})
 text = config.render(config.defaults())
 ck.check('# 排位群：' in text and 'ranking_groups: []' in text, '渲染带注释')
+ck.check('\n# lgtbot.db 路径\n' in text, '没有说明的项注释只写名称')
 
 print('[period]')
 sh = {'refresh_hours': [6, 18]}
