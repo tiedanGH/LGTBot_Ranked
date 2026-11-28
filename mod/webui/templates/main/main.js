@@ -92,10 +92,22 @@ async function loadTab(name) {
   }
 }
 
+// 标签栏在窄屏上横向滚动：只滚标签栏本身，避免 scrollIntoView 连带滚动外层 iframe 所在页面
+function revealTab(btn) {
+  const bar = btn.parentElement;
+  const pad = parseFloat(getComputedStyle(bar).paddingLeft) || 0;
+  const b = btn.getBoundingClientRect(), r = bar.getBoundingClientRect();
+  if (b.left < r.left + pad) bar.scrollLeft -= r.left + pad - b.left;
+  else if (b.right > r.right - pad) bar.scrollLeft += b.right - (r.right - pad);
+}
+
 function activate(name) {
   if (!TABS[name]) name = 'overview';
   currentTab = name;
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === name);
+    if (b.dataset.tab === name) revealTab(b);
+  });
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   try { localStorage.setItem(STORAGE_TAB, name); } catch (e) {}
   loadTab(name);
@@ -109,6 +121,18 @@ document.getElementById('btn-full').addEventListener('click', () => window.open(
 setInterval(() => {
   if (!document.hidden && (currentTab === 'overview' || currentTab === 'mute')) loadTab(currentTab);
 }, 15000);
+
+/* 「更新」标签的小红点:打开面板时按插件后台检查的缓存结果点亮(不联网),更新标签自己也会刷新它 */
+function setUpdateBadge(on) {
+  const el = document.getElementById('update-badge');
+  if (el) el.classList.toggle('on', !!on);
+}
+async function refreshUpdateBadge() {
+  try {
+    const d = await getJSON('/update');
+    setUpdateBadge(d.check && d.check.ok && d.check.behind > 0);
+  } catch (e) {}
+}
 
 /* ──── 主题:自动(跟随主框架夜间模式)→ 浅色 → 深色 ──── */
 const THEME_KEY = 'lgtbot-ranked-theme';
@@ -144,4 +168,5 @@ window.addEventListener('DOMContentLoaded', () => {
   let tab = 'overview';
   try { tab = localStorage.getItem(STORAGE_TAB) || 'overview'; } catch (e) {}
   activate(tab);
+  if (tab !== 'update') refreshUpdateBadge();
 });

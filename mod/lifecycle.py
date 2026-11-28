@@ -11,6 +11,7 @@ import asyncio
 from . import config, framework, sync
 from .api import server as api_server
 from .listener import hook
+from .ops import updater
 from .quota.records import RECORDS
 from .store.idmap import IDMAP
 from .store.runtime import RUNTIME
@@ -19,6 +20,7 @@ from .webui import main as webui
 
 _CONFIG_POLL = 3.0
 _FLUSH_EVERY = 30.0
+_UPDATE_CHECK_DELAY = 10.0     # 避开启动 / 热重载时的抖动再联网检查
 _tasks: list[asyncio.Task] = []
 
 
@@ -48,6 +50,15 @@ async def _config_loop() -> None:
             framework.log.warning(f'重新载入配置失败: {e}')
 
 
+async def _update_check_later() -> None:
+    """加载后在后台检查一次远程更新,只提示不动手;距上次检查不足半小时就不联网(见 updater.startup_check)。"""
+    await asyncio.sleep(_UPDATE_CHECK_DELAY)
+    try:
+        await asyncio.to_thread(updater.startup_check)
+    except Exception as e:
+        framework.log.debug(f'后台检查更新失败: {e}')
+
+
 async def apply_config(old: dict, new: dict) -> None:
     """配置变化后的连带动作;额度上限 / 刷新时刻每次都按当下计算,不需要额外处理。"""
     if any(old.get(k) != new.get(k) for k in ('api_enabled', 'api_host', 'api_port')):
@@ -66,6 +77,7 @@ async def start() -> None:
     loop = asyncio.get_running_loop()
     _tasks.append(loop.create_task(_flush_loop()))
     _tasks.append(loop.create_task(_config_loop()))
+    _tasks.append(loop.create_task(_update_check_later()))
     sync.SYNC.spawn(sync.SYNC.run('startup', full=True))
     cfg = config.get()
     framework.log.info(f'LGTBot 排位赛已加载：排位群 {len(cfg["ranking_groups"])} 个，'

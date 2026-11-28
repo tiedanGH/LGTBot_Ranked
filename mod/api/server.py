@@ -13,16 +13,26 @@
 
 from __future__ import annotations
 
+import sys
+
 from aiohttp import web
 
 from .. import config, framework, state
+from ..ops import updater
 from ..store.runtime import RUNTIME
 from ..store.stats import STATS
 from . import payload
 
 _CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS',
          'Access-Control-Allow-Headers': '*'}
-_VERSION = '1.0.0'
+
+
+def _version() -> str:
+    """正在运行的版本:取已加载的入口模块里的 __plugin_meta__,版本号只在 main.py 写一处。"""
+    meta = getattr(sys.modules.get(f'plugins.{state.PLUGIN_NAME}'), '__plugin_meta__', None)
+    if isinstance(meta, dict) and meta.get('version'):
+        return str(meta['version'])
+    return updater.local_version()
 
 
 def _resp(body: bytes, status: int = 200) -> web.Response:
@@ -48,7 +58,7 @@ async def _index(request: web.Request) -> web.Response:
     STATS.api_hit('/')
     return _resp(payload.dumps({
         'name': 'LGTBot 排位赛 API',
-        'version': _VERSION,
+        'version': _version(),
         'updated_at': payload._updated_at(),
         'endpoints': {
             '/api/names': '排位群玩家 openid → 昵称、排位群 openid → 群名',

@@ -155,8 +155,7 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
             msg = _err_text(data)
             _done(uid, 'failed', msg, until)
             framework.report(f'排位禁言失败：{display_name(uid)} 群 {b_gid} {msg}', appid=appid,
-                             context={'group_openid': b_gid, 'member_openid': b_uid, 'until': until,
-                                      'response': data})
+                             context={'group_openid': b_gid, 'member_openid': b_uid, 'until': until, 'response': data})
     return results
 
 
@@ -180,13 +179,11 @@ def _gameover_notice(appid: str, uids: list[str], results: dict[str, dict], cfg:
     until = period_mod.fmt_clock(period_mod.current(cfg).end)
     lines = ['⏳ **排位额度已用完**', '']
     if not cfg['mute_enabled']:
-        lines.append(f'{" ".join(mention(appid, u) for u in uids)} 本时段排位已达 {limit} 局上限，'
-                     f'请在 {until} 刷新后再参加排位。')
+        lines.append(f'{" ".join(mention(appid, u) for u in uids)} 本时段排位已达 {limit} 局上限，请在 {until} 刷新后再参加排位。')
         return '\n'.join(lines)
     muted = [u for u in uids if results.get(u, {}).get('status') == 'muted']
     if muted:
-        lines.append(f'{" ".join(mention(appid, u) for u in muted)} 本时段排位已达 {limit} 局上限，'
-                     f'已在排位群禁言至 {until}（下次刷新）。')
+        lines.append(f'{" ".join(mention(appid, u) for u in muted)} 本时段排位已达 {limit} 局上限，自动禁言至 {until}（下次刷新）。')
     for u in uids:
         r = results.get(u, {})
         if r.get('status') == 'muted':

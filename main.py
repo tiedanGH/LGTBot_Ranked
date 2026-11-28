@@ -18,6 +18,7 @@ __plugin_meta__ = {
     'author': '铁蛋',
     'description': 'LGTBot 排位赛管理：监听游戏结束缓存排位数据，按时段限制对局并自动禁言，提供玩家指令、Web 面板与查询 API',
     'version': '1.0.0',
+    'github': 'https://github.com/tiedanGH/LGTBot_Ranked',
 }
 
 from core.plugin import context as _ctx_mod

@@ -54,11 +54,14 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 
 ## 4. 版本号
 
-- 版本号在 `main.py` 的 `__plugin_meta__['version']`，以及 `mod/api/server.py` 的 `_VERSION`（API 索引里返回），两处保持一致
-- **当前固定为 `1.0.0`。用户明确说明要更新版本之前，任何提交都不改版本号**
-- 用户要求升版本时：单独一个 commit，只改版本号，标题 `bump version to X.Y.Z`
+版本号只写在 `main.py` 的 `__plugin_meta__['version']`，格式 `主.大.小`（如 `1.0.1`）；API 索引、面板「更新」标签都从这里读，不要在别处再写一份。
+
+- **小版本**：提交涉及插件主逻辑时，除非用户明确说不动版本号，**把小版本 +1**（`1.0.0` → `1.0.1`），和改动放在同一个 commit 里，不单独提交；有正文时最后一条写 `- 更新版本至 v1.0.1`（只写标题的提交不为它单独加正文）
+- **主逻辑**：插件运行时加载或执行的代码 —— `main.py`、`mod/`（含面板模板）；一个提交里只要有一处主逻辑改动就照常 +1
+- **不动版本号**：不进入插件运行的改动 —— 测试（`tests/`）、工具脚本（`tools/`）、文档（README / CLAUDE.md / API 文档等）与注释；修正提交（amend）也不再重复 +1
+- **大版本**：用户要求时才升（`1.0.x` → `1.1.0`，小版本归零），**单独一个 commit**，只改版本号，标题 `bump version to 1.1.0`
 - **发布版本不需要编写 release 文本**
-- 不打 tag，tag 由用户手动添加
+- **不打 tag**：tag 一律由用户手动添加
 
 ---
 
@@ -111,12 +114,21 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - `on_load` 时框架已把 PluginContext 复位，`register_route` 记不到 owner，卸载时框架不会代清路由 —— `webui.unregister()` 必须逐条注销
 - 持久数据（映射、记录、统计、运行状态）在内存里改、由后台任务每 30 秒落盘，卸载时强制落盘
 
+### 5.7 在线更新
+
+- 面板「更新」标签在插件目录里跑 git（`ops/updater.py`）：检查（fetch 后对比 `origin/<分支>`）、拉取（`pull --ff-only`）、强制更新（`fetch` + `reset --hard`）、给非 git 部署的目录「初始化为 git 仓库」（远程取 `__plugin_meta__['github']`）
+- **插件目录必须自己就是仓库根**（`.git` 存在且 `rev-parse --show-toplevel` 就是插件目录）才允许操作：插件放在框架目录里时框架本身可能也是 git 仓库，否则 git 命令会作用到框架仓库上
+- git 命令一律在工作线程里跑、带超时、关掉交互提示；更新操作互斥，锁挂在 `state.persistent()`
+- 拉取成功后不需要额外处理：`.py` 文件变化会触发框架热重载；新版本号从 `main.py` 文件读，热重载前面板就能看到
+- 插件加载后在后台低频检查一次（距上次检查不足半小时就不联网），只点亮标签红点、不自动更新
+- 测试工装默认把 `updater.REPO_DIR` 指向沙箱空目录，**测试绝不能对工作区或测试环境跑 git fetch / pull**；更新相关用例用本地裸仓库模拟远程
+
 ---
 
 ## 6. 代码风格
 
 - 入口 `main.py` 只做四件事：元数据、捕获 PluginContext、注册 handler、`on_load` / `on_unload`；逻辑一律放 `mod/`
-- 按功能拆子包：`listener/` 监听、`store/` 数据、`quota/` 额度与禁言、`api/` 查询 API、`webui/` 面板；新功能先放进最契合的子包，职责明显独立才新建文件
+- 按功能拆子包：`listener/` 监听、`store/` 数据、`quota/` 额度与禁言、`api/` 查询 API、`webui/` 面板、`ops/` 运维（在线更新）；新功能先放进最契合的子包，职责明显独立才新建文件
 - 对 `core.*` 的运行期依赖集中在 `mod/framework.py`（`@handler` 装饰器与 `web_pages` 注册除外）
 - 路径一律 `paths.data_file(...)` / `paths.DATA_DIR` 属性访问，不要 from-import 成常量（测试靠改 `paths.DATA_DIR` 重定向）；import 时不落盘
 - 每个 `.py` 顶部有简明 docstring 说明职责；注释只写代码看不出来的原因，不保留排查过程，不提旧版本行为

@@ -315,6 +315,11 @@ def boot(plugin_dir: str | None = None) -> Env:
     paths.DATA_DIR = os.path.join(sandbox, 'data')
     spec.loader.exec_module(main_mod)
     ctx_mod.ctx = None
+    # 更新模块默认操作插件目录本身(工作区就是 git 仓库):改指沙箱里的空目录,
+    # 测试绝不能对真实仓库跑 git fetch / pull;需要仓库的用例自己再改指
+    updater = importlib.import_module(f'{pkg_name}.mod.ops.updater')
+    updater.REPO_DIR = os.path.join(sandbox, 'no_repo')
+    os.makedirs(updater.REPO_DIR, exist_ok=True)
 
     env = Env()
     env.plugin_dir = plugin_dir

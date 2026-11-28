@@ -38,13 +38,13 @@ for rel in "${tracked[@]}"; do
 done
 
 mkdir -p "$DEST"
-# 先删掉测试目录里仓库已不存在的文件（data/ 与字节码缓存除外）
+# 先删掉测试目录里仓库已不存在的文件（data/、字节码缓存，以及面板「初始化为 git 仓库」建出的 .git/ 除外）
 while IFS= read -r stale; do
     rel="${stale#"$DEST/"}"
-    case "$rel" in data/*|*/__pycache__/*|__pycache__/*) continue ;; esac
+    case "$rel" in data/*|.git/*|.git|*/__pycache__/*|__pycache__/*) continue ;; esac
     printf '%s\n' "${files[@]}" | grep -qxF "$rel" || { rm -f "$stale"; echo "  - 删除 $rel"; }
 done < <(find "$DEST" -type f)
-find "$DEST" -mindepth 1 -type d -empty -not -path "$DEST/data*" -delete 2>/dev/null || true
+find "$DEST" -mindepth 1 -type d -empty -not -path "$DEST/data*" -not -path "$DEST/.git*" -delete 2>/dev/null || true
 
 for rel in "${files[@]}"; do
     mkdir -p "$(dirname "$DEST/$rel")"

@@ -61,6 +61,9 @@ body {
 }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+/* 标签上的小红点:「更新」标签在远程有新提交时亮起 */
+.tab-badge { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--err); margin-left: 5px; vertical-align: 2px; }
+.tab-badge.on { display: inline-block; }
 /* 内容区铺满可用宽度,只留左右边距 */
 main { padding: 16px 20px; }
 .panel { display: none; }
@@ -187,6 +190,13 @@ dl.kv dd { margin: 0; word-break: break-all; }
 .notice.warn { background: var(--warn-soft); color: var(--warn); }
 .notice.err { background: var(--err-soft); color: var(--err); }
 .notice.ok { background: var(--ok-soft); color: var(--ok); }
+
+ul.plain-list { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.8; word-break: break-all; }
+pre.output {
+  margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--soft); color: var(--text);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+  max-height: 360px; overflow: auto;
+}
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0;

@@ -22,12 +22,12 @@ from .. import config, framework, ranking, state, sync
 from ..quota import enforcer
 from ..store import cache as cache_mod
 from ..store import names as names_mod
-from .pages import mute, overview, players, settings, stats
+from .pages import mute, overview, players, settings, stats, update
 
 PAGE_KEY = 'lgtbot_ranked'
 ROUTE = '/api/ext/lgtbot-ranked'
 _TEMPLATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates')
-_TABS = ('overview', 'players', 'stats', 'mute', 'config')
+_TABS = ('overview', 'players', 'stats', 'mute', 'config', 'update')
 _ICON = ('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" '
          'stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M12 17v4"/>'
          '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>')
@@ -114,6 +114,26 @@ async def _action(request: web.Request) -> web.Response:
     return _json({'ok': False, 'msg': '未知操作'}, 400)
 
 
+async def _update_status(request: web.Request) -> web.Response:
+    # git 子进程会阻塞,放进工作线程;update.data 只读,不和钩子抢写共享字典
+    try:
+        return _json(await asyncio.to_thread(update.data))
+    except Exception as e:
+        framework.log.warning(f'[面板] 读取更新状态出错: {e}')
+        return _json({'error': f'{type(e).__name__}: {e}'}, 500)
+
+
+async def _update_op(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    fn = update.OPS.get(str((body or {}).get('op') or ''))
+    if fn is None:
+        return _json({'ok': False, 'message': '未知操作'}, 400)
+    return _json(await asyncio.to_thread(fn))
+
+
 _ROUTES = (
     ('GET', '/overview', _getter(overview.data)),
     ('GET', '/players', _getter(players.data)),
@@ -122,6 +142,8 @@ _ROUTES = (
     ('GET', '/config', _getter(settings.data)),
     ('POST', '/config', _save_config),
     ('POST', '/action', _action),
+    ('GET', '/update', _update_status),
+    ('POST', '/update', _update_op),
 )
 
 
