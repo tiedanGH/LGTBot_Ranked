@@ -57,6 +57,11 @@ def data() -> dict:
     groups = ranking.resolved(cfg)
     checks.append(_check('ok' if groups else 'err', '排位群', f'已配置 {len(groups)} 个' if groups else '未配置排位群'))
 
+    games = cfg['ranking_games']
+    checks.append(_check('ok' if games else 'err', '比赛游戏', f'{len(games)} 个：{"、".join(games)}' if games else '未设置比赛游戏，排位群的对局全部不计入排位赛，也不消耗额度'))
+    start = cfg['ranked_start']
+    checks.append(_check('ok', '排位赛开始时间', f'{start} 起，之前结束的对局不计入' if start else '未设置，统计排位群全部对局'))
+
     db_path = paths.resolve(cfg['lgtbot_db_path'])
     if os.path.isfile(db_path):
         st = os.stat(db_path)
@@ -104,7 +109,7 @@ def data() -> dict:
     return {
         'checks': checks,
         'groups': group_rows,
-        'cache': {'matches': len(c.matches), 'players': len(c.players), 'max_id': c.max_id,
+        'cache': {'ranked': len(c.ranked), 'matches': len(c.matches), 'players': len(c.players), 'max_id': c.max_id,
                   'total_rows': c.total_rows, 'built_at': iso(c.built_at)},
         'period': {'start': iso(p.start_ts), 'end': iso(p.end_ts),
                    'until': period_mod.fmt_clock(p.end), 'limit': cfg['period_limit']},

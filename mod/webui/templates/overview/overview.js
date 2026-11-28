@@ -15,7 +15,7 @@
 
     const c = d.cache, p = d.period;
     document.getElementById('ov-cards').innerHTML = [
-      ['缓存排位对局', fmtNum(c.matches), '库内全部对局 ' + fmtNum(c.total_rows)],
+      ['排位对局', fmtNum(c.ranked), `排位群全部 ${fmtNum(c.matches)} · 库内 ${fmtNum(c.total_rows)}`],
       ['参赛玩家', fmtNum(c.players), ''],
       ['单时段上限', p.limit + ' 局', p.until + ' 刷新'],
       ['额度处理进度', d.last_processed == null ? '未开始' : '#' + d.last_processed, '最大对局 #' + c.max_id],

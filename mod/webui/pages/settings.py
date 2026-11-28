@@ -1,4 +1,4 @@
-"""「配置」标签:可视化编辑 config.yaml,并列出主框架机器人与最近看到的机器人 / 群,点一下即可填入。
+"""「配置」标签:可视化编辑 config.yaml,并列出主框架机器人、最近看到的机器人 / 群与排位群玩过的游戏,点一下即可填入。
 
 「最近看到的群」同时给出两个视角的 id:本插件机器人收到的 group_openid,以及 union_group_openid
 (= LGTBot 机器人视角,排位群应当填这个),群名从 LGTBot 机器人的主框架库里查。
@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 
 from ... import config, framework, paths
+from ...store import cache as cache_mod
 from ...store import names as names_mod
 from ...store.idmap import IDMAP
 from .common import iso
@@ -61,6 +62,8 @@ def data() -> dict:
     for g in seen_groups:
         if g['union'] and g['name']:
             labels.setdefault(g['union'], g['name'])
+    keys = config.game_keys(cfg)
+    seen_games = [{'game': g, 'count': n, 'configured': config.game_key(g) in keys} for g, n in cache_mod.current().seen_games.most_common(100)]
     db_path = paths.resolve(cfg['lgtbot_db_path'])
     return {
         'group_labels': {gid: labels[gid] for gid in cfg['ranking_groups'] if labels.get(gid)},
@@ -70,6 +73,7 @@ def data() -> dict:
         'bots': framework.bots(),
         'seen_bots': seen_bots[:30],
         'seen_groups': seen_groups[:100],
+        'seen_games': seen_games,
         'db': {'resolved': db_path, 'exists': os.path.isfile(db_path)},
         'framework_root': paths.FRAMEWORK_ROOT,
     }

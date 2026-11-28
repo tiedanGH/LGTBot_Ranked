@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from datetime import datetime, timedelta
 
 import _env
 
@@ -19,6 +20,7 @@ IDMAP = env.m('store.idmap').IDMAP
 RECORDS = env.m('quota.records').RECORDS
 RUNTIME = env.m('store.runtime').RUNTIME
 STATS = env.m('store.stats').STATS
+cache_mod = env.m('store.cache')
 from core.plugin import decorators  # noqa: E402
 
 GA1, GA2, GX = 'GA1000000000000000000000000000001', 'GA2000000000000000000000000000002', 'GX0000000000000000000000000000009'
@@ -183,6 +185,29 @@ async def main():
     await commands.my_rank(cmd3, None)
     ck.check('还没有排位对局记录' in sender.replies[-1]['content'], '没打过排位的玩家')
 
+    print('[开局提醒]')
+
+    def room_event(text, msg_id, b_gid=GB1, union_group=GA1, author=_env.LGTBOT_IN_B):
+        return _env.group_msg(env, b_gid=b_gid, union_group=union_group, author_id=author, bot=True, username='LGTBot', content=text, msg_id=msg_id)
+
+    n_sent = len(sender.sent)
+    rooms = [(_env.room_text('游戏丙'), 'MSG-R1'),                          # 清单外的游戏建房 → 提醒
+             (_env.room_text('游戏丙', head='join'), 'MSG-R2'),             # 同一房间有人加入 → 不再提醒
+             (_env.room_text('游戏甲', '0（开启计分后为 2）'), 'MSG-R3'),    # 新房间倍率 0 → 提醒
+             (_env.room_text('游戏甲', '2', head='set'), 'MSG-R4'),         # 改设置后有倍率 → 不提醒
+             (_env.room_text('游戏甲', '0', head='set'), 'MSG-R5'),         # 又改回 0 → 再提醒
+             (_env.room_text('游戏乙'), 'MSG-R6')]                          # 会计入的游戏 → 不提醒
+    for text, msg_id in rooms:
+        await feed(room_event(text, msg_id))
+    await feed(room_event(_env.room_text('游戏丙'), 'MSG-R7', b_gid=GBX, union_group='UNKNOWN_GROUP_X'))
+    await feed(room_event(_env.room_text('游戏丙'), 'MSG-R8', author='SOME_OTHER_BOT'))
+    await asyncio.sleep(0.1)
+    warns = sender.sent[n_sent:]
+    ck.eq([(w['group'], w['msg_id']) for w in warns], [(GB1, 'MSG-R1'), (GB1, 'MSG-R3'), (GB1, 'MSG-R5')], '只在开局与倍率变成 0 时提醒，回复到 LGTBot 的消息')
+    ck.check(warns and '不在排位赛比赛游戏清单' in warns[0]['content'] and warns[0]['content'].endswith('比赛游戏列表：游戏甲 游戏乙'), f'清单外提醒 {warns[:1]}')
+    ck.check(len(warns) > 1 and '无倍率游戏不会被计入排位赛' in warns[1]['content'], '倍率 0 提醒')
+    ck.eq(STATS.get('game_warnings'), 3, '开局提醒计数')
+
     print('[没配上的游戏结束消息]')
     bogus = [(PA[3], 99, 9, 9, 9.0), (PA[4], 1, -9, -9, -9.0)]
     prev = RUNTIME.last_sync.get('ts', 0)
@@ -193,6 +218,35 @@ async def main():
             break
     ck.eq(sync.SYNC.pending, 0, '重试几次后放弃')
     ck.check(all(s['msg_id'] != 'MSG-BOGUS' for s in sender.sent), '配不上的消息不发提示')
+
+    print('[比赛游戏过滤与补算]')
+
+    async def reconfigure(**values):
+        old = config.get()
+        config.save(values)
+        prev_ts = RUNTIME.last_sync.get('ts', 0)
+        await lifecycle.apply_config(old, config.get())
+        return await wait_sync(prev_ts)
+
+    n_sent, n_mutes = len(sender.sent), len(sender.mutes)
+    mid3, ordered3 = _env.insert_match(env.lgtbot_db, '游戏丙', GA1, [(PA[4], 7, 3, 3, 0.7), (PA[3], 1, -3, -3, -0.7)], ts=time.time())
+    prev = RUNTIME.last_sync.get('ts', 0)
+    await feed(gameover_event(ordered3, GB1, GA1, 'MSG-GO-3'))
+    last = await wait_sync(prev)
+    ck.eq((last.get('error'), last.get('new')), ('', 1), f'清单外的对局照常同步 {last}')
+    c = cache_mod.current()
+    ck.check(mid3 in c.by_id and mid3 not in {m.id for m in c.ranked}, '清单外的对局不计入排位')
+    ck.eq(enforcer.quota_of(PA[4])['count'], 0, '清单外的对局不消耗额度')
+    ck.eq((len(sender.sent), len(sender.mutes)), (n_sent, n_mutes), '不触发禁言与提示')
+    last = await reconfigure(ranking_games=_env.TEST_GAMES + ['游戏丙'])
+    ck.check(last.get('full') and mid3 in {m.id for m in cache_mod.current().ranked}, f'加进比赛游戏后重建缓存，之前的对局补算进来 {last}')
+    ck.eq(enforcer.quota_of(PA[4])['count'], 1, '补算的对局计入额度')
+    ck.eq((len(sender.sent), len(sender.mutes)), (n_sent, n_mutes), '补算不自动补禁')
+    await reconfigure(ranked_start=(datetime.now() + timedelta(days=1)).strftime('%Y-%m-%d'))
+    ck.eq((len(cache_mod.current().ranked), enforcer.quota_of(PA[1])['count']), (0, 0), '开始时间之前结束的对局都不计入')
+    ck.check('还没有排位对局记录' in commands.render_profile(PA[1]), '玩家指令同样只算开始时间之后的对局')
+    await reconfigure(ranked_start='')
+    ck.eq(enforcer.quota_of(PA[1])['count'], 5, '清空开始时间后恢复统计')
 
     print('[禁言失败如实提示]')
     ok, errors, _ = config.save({'period_limit': 1})

@@ -6,8 +6,8 @@
   const LAYOUT = [
     ['lgtbot_appid', 'listen_bot_openid'],
     ['lgtbot_db_path'],
-    ['ranking_groups'],
-    ['period_limit', 'refresh_hours'],
+    ['ranking_games', 'ranking_groups'],
+    ['ranked_start', 'period_limit', 'refresh_hours'],
     ['mute_enabled', 'notice_enabled'],
     ['api_enabled', 'api_host', 'api_port'],
   ];
@@ -25,6 +25,10 @@
         const text = (value || []).map(g => labels[g] ? `${g}  # ${labels[g]}` : g).join('\n');
         return `<textarea id="${id}" spellcheck="false" placeholder="每行一个群 openid，# 之后可写备注">${esc(text)}</textarea>`;
       }
+      case 'games':
+        return `<textarea id="${id}" spellcheck="false" placeholder="每行一个游戏名称">${esc((value || []).join('\n'))}</textarea>`;
+      case 'datetime':
+        return `<input type="text" id="${id}" value="${esc(value)}" placeholder="如 2026-12-01 20:00" autocomplete="off">`;
       case 'hours':
         return `<input type="text" id="${id}" value="${esc((value || []).join(', '))}">`;
       case 'appid': {
@@ -92,6 +96,14 @@
                  : `<button type="button" class="btn small" data-addgroup="${esc(g.union)}" data-name="${esc(g.name)}">加入排位群</button>`)
               : ''}</td></tr>`).join('')
       : '<tr><td class="empty">还没有记录到群</td></tr>';
+
+    const games = data.seen_games || [];
+    document.getElementById('cf-games').innerHTML = games.length
+      ? '<tr><th>游戏</th><th class="num">排位群对局</th><th></th></tr>'
+        + games.map(g => `<tr><td>${esc(g.game)}</td><td class="num">${fmtNum(g.count)}</td><td class="nowrap">${g.configured
+            ? '<span class="badge ok">已是比赛游戏</span>'
+            : `<button type="button" class="btn small" data-addgame="${esc(g.game)}">加入比赛游戏</button>`}</td></tr>`).join('')
+      : '<tr><td class="empty">排位群里还没有对局记录</td></tr>';
   }
 
   function collect() {
@@ -154,6 +166,18 @@
         ta.value = lines.join('\n');
       }
       document.getElementById('cf-state').textContent = '已加入排位群列表，记得保存';
+      return;
+    }
+    const addGame = e.target.closest('[data-addgame]');
+    if (addGame) {
+      const ta = document.getElementById('cf-ranking_games');
+      const key = s => s.split('#')[0].trim().toLowerCase();
+      const lines = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
+      if (!lines.some(l => key(l) === key(addGame.dataset.addgame))) {
+        lines.push(addGame.dataset.addgame);
+        ta.value = lines.join('\n');
+      }
+      document.getElementById('cf-state').textContent = '已加入比赛游戏，记得保存';
     }
   });
 

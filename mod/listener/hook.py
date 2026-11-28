@@ -1,4 +1,4 @@
-"""挂在框架 ``before_event`` 上的观察钩子:学习 id 映射、识别 LGTBot 的游戏结束消息。
+"""挂在框架 ``before_event`` 上的观察钩子:学习 id 映射、识别 LGTBot 的游戏结束消息与房间信息(开局提醒)。
 
 为什么不用普通 @handler:主框架的「屏蔽其他机器人」(``non_at_message.ignore_bot_sender``,默认开启)
 在插件分发之前就把 ``author.bot=true`` 的消息丢掉了(core/bot/event.py ``_on_event``),handler 永远收不到
@@ -18,7 +18,7 @@ from .. import config, framework, ranking
 from ..store.idmap import IDMAP
 from ..store.runtime import RUNTIME
 from ..store.stats import STATS
-from . import gameover
+from . import gameover, lobby
 
 OWNER = 'LGTBot排位赛'
 _PRIORITY = 5          # 越小越先执行;只观察不拦截,排在最前面,不怕别的钩子先把事件吞掉
@@ -90,12 +90,20 @@ def observe(event) -> None:
     cfg = config.get()
     if author_id != cfg['listen_bot_openid']:
         return
-    text = _collect_text(d)
-    if not gameover.is_game_over(text):
-        return
     a_gid = union_group or IDMAP.union_of_group(appid, b_gid)
     if not ranking.contains(a_gid, b_gid, cfg):
         return
+    text = _collect_text(d)
+    msg_id = str(d.get('id') or event.message_id or '')
+    from .. import sync
+    if not gameover.is_game_over(text):
+        room = lobby.parse(text)
+        if room is not None:
+            kind, content = lobby.check(room, cfg)
+            if lobby.should_warn(a_gid or b_gid, room, kind):
+                sync.SYNC.spawn(lobby.send(appid, b_gid, msg_id, content))
+        return
+    lobby.forget(a_gid or b_gid)
     parsed = gameover.parse(text)
     STATS.incr('gameovers')
     RUNTIME.touch(listener_appid=appid, last_gameover={
@@ -106,10 +114,7 @@ def observe(event) -> None:
         return
     STATS.incr('gameovers_recorded')
     framework.log.info(f'[监听] 群 {a_gid or b_gid} 一局排位结束（{len(parsed.db_rows)} 人），准备同步')
-    from .. import sync
-    sync.SYNC.request('gameover', gameover.GameOverEvent(
-        appid=appid, b_gid=b_gid, a_gid=a_gid, message_id=str(d.get('id') or event.message_id or ''),
-        parsed=parsed, roles=roles))
+    sync.SYNC.request('gameover', gameover.GameOverEvent(appid=appid, b_gid=b_gid, a_gid=a_gid, message_id=msg_id, parsed=parsed, roles=roles))
 
 
 async def _on_before_event(event):

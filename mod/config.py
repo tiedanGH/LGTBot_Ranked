@@ -11,6 +11,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 import yaml
 
@@ -21,7 +22,7 @@ from . import framework, paths
 class Field:
     key: str
     default: object
-    kind: str        # str / appid / openid / path / lines / int / hours / bool / host
+    kind: str        # str / appid / openid / path / lines / games / datetime / int / hours / bool / host
     label: str
     help: str = ''
     min: int = 0
@@ -32,8 +33,10 @@ FIELDS: tuple[Field, ...] = (
     Field('lgtbot_appid', '', 'appid', 'LGTBot 机器人 appid', '读取它在主框架里的用户库（昵称 / 群名 / 群成员），生成头像链接'),
     Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径'),
     Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid', 'LGTBot 机器人在【本插件机器人】视角下的 openid'),
+    Field('ranking_games', [], 'games', '比赛游戏', '每行一个游戏名称，只有清单里的游戏计入排位赛；不填则所有对局都不计入'),
     Field('ranking_groups', [], 'lines', '排位群',
           '每行一个群 openid，填 LGTBot 机器人视角的 id（即本插件机器人收到的 union_group_openid），行内 # 之后可写备注'),
+    Field('ranked_start', '', 'datetime', '排位赛开始时间', '留空统计全部对局；填写后只统计此后结束的对局，如 2026-12-01 或 2026-12-01 20:00'),
     Field('period_limit', 5, 'int', '单时段对局上限',
           '每个刷新时段内，玩家在全部排位群合计可打的排位局数', 1, 1000),
     Field('refresh_hours', [6, 18], 'hours', '每日刷新时刻',
@@ -68,6 +71,32 @@ def _path() -> str:
 
 
 # ──────── 单项解析:返回 (值, 错误) ────────────────────────────────────────
+
+def game_key(name) -> str:
+    """游戏名称的比较口径:去掉首尾空白、忽略大小写。"""
+    return str(name or '').strip().casefold()
+
+
+def game_keys(cfg: dict | None = None) -> frozenset:
+    return frozenset(game_key(g) for g in (cfg or get())['ranking_games'])
+
+
+def parse_start(text) -> datetime | None:
+    """排位赛开始时间 → 服务器本地时间的 datetime;留空或格式不对返回 None。"""
+    s = re.sub(r'\s+', ' ', str(text or '').strip().replace('/', '-').replace('T', ' '))
+    for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def start_ts(cfg: dict | None = None) -> float:
+    """排位赛开始时刻的时间戳(与 lgtbot.db 的结束时间同为服务器本地时间);未设置返回 0。"""
+    dt = parse_start((cfg or get())['ranked_start'])
+    return dt.timestamp() if dt else 0.0
+
 
 def split_lines(value) -> list[str]:
     """群号文本框 → id 列表:每行一个,行内 # 之后视为备注;也接受 YAML 列表与逗号分隔。"""
@@ -104,6 +133,27 @@ def _parse(f: Field, value):
         if bad:
             return ids, '以下内容不是合法的群 openid：' + '、'.join(bad)
         return ids, ''
+    if f.kind == 'games':
+        names, seen, bad = [], set(), []
+        for token in split_lines(value):
+            if len(token) > 40:
+                bad.append(token[:20] + '…')
+            elif game_key(token) not in seen:
+                seen.add(game_key(token))
+                names.append(token)
+        if bad:
+            return names, '游戏名称过长：' + '、'.join(bad)
+        return names, ''
+    if f.kind == 'datetime':
+        text = '' if value is None else str(value).strip()
+        if not text:
+            return '', ''
+        dt = parse_start(text)
+        if dt is None:
+            return f.default, '格式应为 2026-12-01 或 2026-12-01 20:00'
+        if ':' not in text:
+            return dt.strftime('%Y-%m-%d'), ''
+        return dt.strftime('%Y-%m-%d %H:%M:%S' if dt.second else '%Y-%m-%d %H:%M'), ''
     if f.kind == 'int':
         try:
             n = int(str(value).strip())
@@ -171,7 +221,7 @@ def render(clean: dict) -> str:
     for f in FIELDS:
         value = clean.get(f.key, f.default)
         lines.append(f'# {f.label}：{f.help}' if f.help else f'# {f.label}')
-        if f.kind == 'lines':
+        if f.kind in ('lines', 'games'):
             if value:
                 lines.append(f'{f.key}:')
                 lines.extend(f'  - {_scalar(v)}' for v in value)

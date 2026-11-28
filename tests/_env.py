@@ -54,6 +54,7 @@ def resolve_dirs() -> tuple[str, str]:
     plugin = plugin or os.path.join(root, 'plugins', PLUGIN_NAME)
     return os.path.abspath(root), os.path.abspath(plugin)
 
+TEST_GAMES = ['游戏甲', '游戏乙']    # write_config 默认的比赛游戏:各用例造的对局用这两个
 APPID_A = '100001'     # LGTBot 机器人(lgtbot.db / 主框架用户库里的 id 属于它)
 APPID_B = '200002'     # 本插件机器人
 LGTBOT_IN_B = 'BOTLGTB0000000000000000000000001'   # LGTBot 在本插件机器人视角下的 openid
@@ -258,6 +259,13 @@ def gameover_text(ordered, mention_of, *, recorded=True, ai=0):
     return text
 
 
+def room_text(game: str, multiple: str = '1', *, head: str = 'new') -> str:
+    """按 match_manager.cc / match_lobby.cc 拼一条带 BriefInfo 的房间消息;head: new 建房 / join 加入 / set 改设置。"""
+    heads = {'new': '现在玩家可以在群里通过「#加入」报名比赛，房主也可以通过「帮助」（不带#号）查看所有支持的游戏设置',
+             'join': '玩家 <@SOMEONE> 加入了游戏', 'set': '设置成功！'}
+    return f'{heads[head]}\n\n游戏名称：{game}\n- 倍率：{multiple}\n- 当前用户数：1\n- 当前电脑数：0'
+
+
 def free_port() -> int:
     s = socket.socket()
     s.bind(('127.0.0.1', 0))
@@ -344,8 +352,8 @@ def boot(plugin_dir: str | None = None) -> Env:
 def write_config(env, **values):
     config = env.m('config')
     base = config.defaults()
-    base.update({'lgtbot_appid': APPID_A, 'lgtbot_db_path': env.lgtbot_db,
-                 'listen_bot_openid': LGTBOT_IN_B, 'api_port': free_port(), 'api_host': '127.0.0.1'})
+    base.update({'lgtbot_appid': APPID_A, 'lgtbot_db_path': env.lgtbot_db, 'listen_bot_openid': LGTBOT_IN_B,
+                 'ranking_games': list(TEST_GAMES), 'api_port': free_port(), 'api_host': '127.0.0.1'})
     base.update(values)
     ok, errors, _clean = config.save(base)
     assert ok, errors

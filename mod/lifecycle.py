@@ -60,10 +60,14 @@ async def _update_check_later() -> None:
 
 
 async def apply_config(old: dict, new: dict) -> None:
-    """配置变化后的连带动作;额度上限 / 刷新时刻每次都按当下计算,不需要额外处理。"""
+    """配置变化后的连带动作;额度上限 / 刷新时刻每次都按当下计算,不需要额外处理。
+
+    比赛游戏 / 开始时间变了要重建缓存,已有对局按新口径重新计入;和改上限一样不自动补禁,
+    需要时在面板「禁言管理」点「检查本时段并补禁」。
+    """
     if any(old.get(k) != new.get(k) for k in ('api_enabled', 'api_host', 'api_port')):
         await api_server.start()
-    if any(old.get(k) != new.get(k) for k in ('ranking_groups', 'lgtbot_db_path', 'lgtbot_appid')):
+    if any(old.get(k) != new.get(k) for k in ('ranking_groups', 'lgtbot_db_path', 'lgtbot_appid', 'ranking_games', 'ranked_start')):
         sync.SYNC.request('config', delay=0.2)
 
 

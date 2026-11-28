@@ -32,6 +32,7 @@ _env.insert_match(env.lgtbot_db, '游戏甲', GA1, [(P[1], 30, 5, 3, 1.0), (P[2]
                                                   (P[4], 5, -5, -3, -1.0)], ts=now - 30)
 _env.insert_match(env.lgtbot_db, '游戏乙', GX, [(P[1], 1, 1, 1, 0.1), (P[6], 0, -1, -1, -0.1)], ts=now - 20)
 _env.insert_match(env.lgtbot_db, '游戏乙', GA2, [(P[2], 3, 1, 1, 0.1), (P[3], 1, -1, -1, -0.1)], ts=now - 10)
+_env.insert_match(env.lgtbot_db, '游戏丁', GA1, [(P[7], 9, 1, 1, 0.1), (P[1], 1, -1, -1, -0.1)], ts=now - 5)   # 不在比赛游戏清单
 
 
 class FakeRequest:
@@ -78,12 +79,13 @@ async def main():
         ck.eq(names['players'].get(P[3]), '', '查不到昵称时给空串')
         ck.check(P[5] in names['players'], '没打过排位的排位群成员也在昵称表里')
         ck.check(P[6] not in names['players'], '只在非排位群出现的玩家不在表里')
+        ck.check(P[7] not in names['players'], '只打过清单外游戏的玩家不在表里')
         ck.check(names['updated_at'], '带更新时间')
         async with s.get(base + '/api/names') as r:
             ck.eq(await r.read(), body1, '重复请求命中序列化缓存')
         async with s.get(base + '/api/matches') as r:
             data = await r.json()
-        ck.eq(data['count'], 2, '只返回排位群对局')
+        ck.eq(data['count'], 2, '只返回排位群里计入排位的对局')
         m0 = data['matches'][0]
         ck.eq(sorted(m0), sorted(['match_id', 'end_time', 'end_ts', 'group_openid', 'game', 'multiple', 'players']), '对局字段')
         ck.eq([(p['openid'], p['score'], p['rank']) for p in m0['players']],
@@ -121,10 +123,12 @@ async def main():
         ck.check(status == 200 and 'error' not in data, f'GET {path} {status} {str(data)[:200]}')
     status, ov = await call('GET', webui.ROUTE + '/overview')
     ck.check(any(c['title'] == '消息监听' and c['level'] == 'ok' for c in ov['checks']), '概览显示监听已挂上')
+    ck.check(any(c['title'] == '比赛游戏' and c['level'] == 'ok' and '游戏甲' in c['detail'] for c in ov['checks']), '概览检查比赛游戏')
+    ck.eq((ov['cache']['ranked'], ov['cache']['matches']), (2, 3), '概览区分计入排位与排位群全部对局')
     status, pl = await call('GET', webui.ROUTE + '/players')
     row = next(r for r in pl['rows'] if r['openid'] == P[1])
     ck.check(row['avatar'] == f'https://q.qlogo.cn/qqapp/{_env.APPID_A}/{P[1]}/100', '头像按 LGTBot appid 推导')
-    ck.eq((row['total'], row['firsts'], row['period'], row['overall']), (1, 1, 1, 2), '玩家统计')
+    ck.eq((row['total'], row['firsts'], row['period'], row['overall']), (1, 1, 1, 3), '玩家统计只算计入排位的对局，全部对局另计')
     ck.check(any(r['openid'] == P[5] and r['total'] == 0 for r in pl['rows']), '玩家列表含未参赛成员')
     status, st = await call('GET', webui.ROUTE + '/stats')
     ck.eq(st['totals']['matches'], 2, '统计总对局')
@@ -133,6 +137,7 @@ async def main():
     status, cf = await call('GET', webui.ROUTE + '/config')
     ck.eq(cf['group_labels'], {GA1: '排位一群', GA2: '排位二群'}, '配置页排位群带群名备注')
     ck.check(any(b['appid'] == _env.APPID_A for b in cf['bots']), '配置页列出框架机器人')
+    ck.check({'game': '游戏丁', 'count': 1, 'configured': False} in cf['seen_games'], f'配置页列出排位群玩过的游戏 {cf["seen_games"]}')
 
     print('[面板保存配置]')
     status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 0}})

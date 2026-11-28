@@ -41,7 +41,7 @@ def data() -> dict:
         daily.append({'date': d.strftime('%m-%d'), 'count': len(cache_mod.matches_between(c, s, e))})
 
     recent = []
-    for m in reversed(c.matches[-_RECENT:]):
+    for m in reversed(c.ranked[-_RECENT:]):
         recent.append({
             'match_id': m.id, 'time': m.finish_time, 'game': m.game,
             'group': n.groups.get(m.group, '') or m.group[:8],
@@ -52,7 +52,7 @@ def data() -> dict:
     counters = dict(STATS.counters)
     return {
         'totals': {
-            'matches': len(c.matches), 'players': len(c.players),
+            'matches': len(c.ranked), 'players': len(c.players),
             'today': len(today_matches), 'period': len(period_matches),
             'all_rows': c.total_rows, 'max_id': c.max_id,
         },

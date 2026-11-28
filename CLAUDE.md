@@ -97,6 +97,8 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - lgtbot.db 只能经 `store/snapshot.copy()`（SQLite 在线备份 API，源库 `mode=ro`）复制到 `data/lgtbot_snapshot.db` 再读
 - 只在收到游戏结束消息、插件启动、配置变更、面板手动时同步；API 与面板的一切查询都走内存缓存，**不许在请求路径上查库**
 - 缓存对象写时复制：工作线程建好新对象，回事件循环 `cache.install()` 一次换上
+- 缓存的 `matches` 是排位群全部对局（游戏结束消息配对用），`ranked` 是计入排位赛的子集：比赛游戏（名称忽略大小写）、排位赛开始时间之后结束、倍率不为 0（`cache.is_ranked`）；统计、额度、指令、面板、API 一律读 `ranked` 及其聚合，不要直接遍历 `matches`
+- 比赛游戏与开始时间记在缓存里，配置一变就全量重建，之前的对局按新口径重新计入；和改上限一样不自动补禁
 - LGTBot 机器人的主框架用户库（昵称 / 群名 / 群成员）可以直接只读查询，不复制；只查排位群相关的行（`store/names.py`）
 
 ### 5.5 禁言
@@ -123,6 +125,12 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - 插件加载后在后台低频检查一次（距上次检查不足半小时就不联网），只点亮标签红点、不自动更新
 - 测试工装默认把 `updater.REPO_DIR` 指向沙箱空目录，**测试绝不能对工作区或测试环境跑 git fetch / pull**；更新相关用例用本地裸仓库模拟远程
 
+### 5.8 开局提醒
+
+- LGTBot 建房、加入 / 退出、改设置的回复末尾带 `BriefInfo`：「游戏名称：X」「- 倍率：N」（引擎 `match_phase_base.cc`；试玩局显示「倍率：0（开启计分后为 N）」）；建房那条含「报名比赛」（`match_manager.cc::StartGame`）
+- `listener/lobby.py` 在钩子里识别：排位群开了清单外或倍率 0 的游戏就回复提醒，回复在 LGTBot 那条消息下；同一房间只在判定变化时提醒一次，建房或游戏结束后重新判定
+- 引擎这几段文案若有变化，必须同步改 `listener/lobby.py` 和测试里的 `room_text()`
+
 ---
 
 ## 6. 代码风格
@@ -147,6 +155,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
   ```
 - 默认测试 `<框架根目录>/plugins/LGTBot_Ranked`，即**同步到测试环境的那份**（证明部署副本是好的）；开发中可加 `PLUGIN_DIR=<工作区目录>` 测工作区
 - 工装 `tests/_env.py` 复用框架真实 `core` 包，只把 `core.application` 换成假应用；全部落盘进临时目录，**绝不能在工作区或测试环境生成 `data/`**
+- `_env.write_config()` 默认把 `TEST_GAMES` 设为比赛游戏：用例造对局要用这些游戏名，测「不计入」时用清单外的名字
 - **CI**：`.github/workflows/tests.yml` 在推送到 main、向 main 发 PR 时自动跑全部测试，也可在 Actions 页手动触发（框架更新后用来确认兼容）：检出框架仓库 `ElainaCore/ElainaBot_v2` 最新的 main，把本仓库放到它的 `plugins/LGTBot_Ranked`，装框架的 `requirements.txt` 后分别用 Python 3.11 与 3.13 执行 `tests/run_all.py`
 - CI 里只有干净的框架检出（配置只有示例文件）和框架依赖：测试不能依赖框架配置文件、真实数据、外网或 secrets；测试要用到框架依赖以外的第三方包时，同步在 workflow 里安装
 - 改动行为时同步补测试

@@ -6,7 +6,8 @@
 配对:游戏结束消息里「写入数据库成功」段的玩家顺序与零和 / 头名 / 等级分数,跟库里新对局逐行比对
 (见 listener/gameover.py),对上后得到这一局在库里的 match_id —— 额度提示就回复到这条消息上;
 消息里的 @ 是本插件机器人视角的 openid,与库里同位置的 user_id 一一对应,顺带学进 id 映射,
-即使玩家只点按钮参赛、从没在群里说过话,也能在禁言时找到他。
+即使玩家只点按钮参赛、从没在群里说过话,也能在禁言时找到他。配对在排位群全部对局里找(不计入排位的
+游戏一样能学映射),额度检查只看计入排位赛的新对局。
 """
 
 from __future__ import annotations
@@ -101,12 +102,14 @@ class Syncer:
     async def _run(self, result: dict, full: bool) -> None:
         cfg = config.get()
         groups = frozenset(ranking.resolved(cfg))
+        games = tuple(cfg['ranking_games'])
+        start = config.start_ts(cfg)
         dst = paths.data_file(paths.SNAPSHOT_FILE)
         RUNTIME.snapshot = await asyncio.to_thread(snapshot.copy, paths.resolve(cfg['lgtbot_db_path']), dst)
 
         old = cache_mod.current()
-        if full or not old.built_at or old.groups != groups:
-            new = await asyncio.to_thread(cache_mod.load_full, dst, groups)
+        if full or not old.built_at or (old.groups, old.games, old.start_ts) != (groups, games, start):
+            new = await asyncio.to_thread(cache_mod.load_full, dst, groups, games, start)
             result['full'] = True
         else:
             new, _added, rebuilt = await asyncio.to_thread(cache_mod.load_incremental, dst, old)
@@ -130,8 +133,9 @@ class Syncer:
             fresh.append(m)
         fresh.reverse()
         result['new'] = len(fresh)
-        if fresh:
-            summary = await enforcer.process_new_matches(fresh, targets, RUNTIME.listener_appid,
+        ranked = [m for m in fresh if cache_mod.is_ranked(new, m)]
+        if ranked:
+            summary = await enforcer.process_new_matches(ranked, targets, RUNTIME.listener_appid,
                                                          source='gameover' if targets else 'catchup')
             result['capped'] = summary.get('capped', 0)
         if new.max_id != last:

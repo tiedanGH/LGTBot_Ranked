@@ -9,7 +9,7 @@
     sync        同步编排:复制 lgtbot.db → 刷新缓存 → 昵称 → 配对学习映射 → 额度检查
     commands    玩家指令「/排位」与入群事件检查
 
-    listener/   监听:gameover(游戏结束消息识别,对照引擎源码)/ hook(before_event 钩子)
+    listener/   监听:gameover(游戏结束消息识别,对照引擎源码)/ lobby(房间信息与开局提醒)/ hook(before_event 钩子)
     store/      数据:snapshot(复制 lgtbot.db)/ cache(对局缓存)/ names(主框架昵称与群名)
                      / idmap(union ↔ 本插件机器人 openid)/ stats(运行统计)/ runtime(运行状态)
     quota/      额度:period(刷新时段)/ records(本时段达上限记录与禁言日志)/ enforcer(禁言与提示)

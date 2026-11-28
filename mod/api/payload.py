@@ -52,7 +52,7 @@ def match_obj(m: cache_mod.Match) -> dict:
 
 def matches_payload(group: str = '', since_id: int = 0, limit: int = 0) -> dict:
     c = cache_mod.current()
-    items = c.matches
+    items = c.ranked
     if group:
         items = [m for m in items if m.group == group]
     if since_id:

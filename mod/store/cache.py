@@ -11,6 +11,10 @@ lgtbot.db 只在 LGTBot 游戏结束时写入(``match_running.cc`` → ``RecordM
     同一局的行按分数从高到低插入(rowid 递增),与游戏结束广播里「写入数据库成功」段的 @ 顺序一致
 
 名次按 game_score 从高到低做竞赛排名:同分同名次,下一名跳过并列人数(1 1 3 4 4)。
+
+``matches`` 是排位群的全部对局(游戏结束消息配对要用);``ranked`` 是其中计入排位赛的:比赛游戏、
+排位赛开始时间之后结束、倍率不为 0。统计、额度、指令、面板、API 一律走 ``ranked``。比赛游戏与开始
+时间记在缓存里,配置一变就全量重建 —— 后来才加进清单的游戏,之前在排位群打的对局同样计入。
 """
 
 from __future__ import annotations
@@ -22,6 +26,8 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from ..config import game_key
 
 _TIME_FMT = '%Y-%m-%d %H:%M:%S'
 
@@ -57,12 +63,17 @@ class PlayerAgg:
 @dataclass(slots=True)
 class Cache:
     groups: frozenset = frozenset()
-    matches: list = field(default_factory=list)      # 排位群对局,按 match_id 升序
+    games: tuple = ()                    # 比赛游戏(配置顺序)
+    game_keys: frozenset = frozenset()   # 比赛游戏的比较口径(config.game_key)
+    start_ts: float = 0.0                # 排位赛开始时刻,0 = 不限
+    matches: list = field(default_factory=list)      # 排位群全部对局,按 match_id 升序
+    ranked: list = field(default_factory=list)       # 其中计入排位赛的,按 match_id 升序
     by_id: dict = field(default_factory=dict)
-    players: dict = field(default_factory=dict)      # uid → PlayerAgg(排位群)
+    players: dict = field(default_factory=dict)      # uid → PlayerAgg(计入排位的对局)
     overall: dict = field(default_factory=dict)      # uid → 全部对局数(含非排位群 / 私信房)
-    group_counts: Counter = field(default_factory=Counter)
-    game_counts: Counter = field(default_factory=Counter)
+    group_counts: Counter = field(default_factory=Counter)   # 计入排位的对局
+    game_counts: Counter = field(default_factory=Counter)    # 计入排位的对局
+    seen_games: Counter = field(default_factory=Counter)     # 排位群全部对局按游戏计数(配置页参考)
     max_id: int = 0          # 副本里 match 表的最大 id(全部群)
     total_rows: int = 0      # 副本里 match 表的行数(全部群),用于发现删改
     version: int = 0
@@ -138,10 +149,19 @@ def _load_matches(conn: sqlite3.Connection, groups: frozenset, after_id: int) ->
     return out
 
 
+def is_ranked(cache: Cache, m: Match) -> bool:
+    """计入排位赛:比赛游戏、开始时间之后结束、倍率不为 0(倍率 0 的局引擎本就不写库,这里兜底)。"""
+    return m.multiple > 0 and m.ts >= cache.start_ts and game_key(m.game) in cache.game_keys
+
+
 def _apply(cache: Cache, matches: list[Match]) -> None:
     for m in matches:
         cache.matches.append(m)
         cache.by_id[m.id] = m
+        cache.seen_games[m.game] += 1
+        if not is_ranked(cache, m):
+            continue
+        cache.ranked.append(m)
         cache.group_counts[m.group] += 1
         cache.game_counts[m.game] += 1
         for p in m.players:
@@ -160,11 +180,12 @@ def _head(conn: sqlite3.Connection) -> tuple[int, int]:
     return int(max_id), int(total)
 
 
-def load_full(path: str, groups: frozenset) -> Cache:
+def load_full(path: str, groups: frozenset, games: tuple = (), start_ts: float = 0.0) -> Cache:
     conn = _connect(path)
     try:
         max_id, total = _head(conn)
-        cache = Cache(groups=frozenset(groups), max_id=max_id, total_rows=total, built_at=time.time())
+        cache = Cache(groups=frozenset(groups), games=tuple(games), game_keys=frozenset(game_key(g) for g in games),
+                      start_ts=float(start_ts or 0.0), max_id=max_id, total_rows=total, built_at=time.time())
         cache.overall = {str(u): int(n) for u, n in conn.execute(
             'SELECT user_id, COUNT(*) FROM user_with_match GROUP BY user_id')}
         _apply(cache, _load_matches(conn, cache.groups, 0))
@@ -184,15 +205,16 @@ def load_incremental(path: str, old: Cache) -> tuple[Cache, list[Match], bool]:
         kept = conn.execute('SELECT COUNT(*) FROM match WHERE match_id <= ?', (old.max_id,)).fetchone()[0]
         if max_id < old.max_id or kept != old.total_rows:
             conn.close()
-            return load_full(path, old.groups), [], True
+            return load_full(path, old.groups, old.games, old.start_ts), [], True
         if max_id == old.max_id:
             return old, [], False
         new_matches = _load_matches(conn, old.groups, old.max_id)
-        cache = Cache(groups=old.groups, matches=list(old.matches), by_id=dict(old.by_id),
+        cache = Cache(groups=old.groups, games=old.games, game_keys=old.game_keys, start_ts=old.start_ts,
+                      matches=list(old.matches), ranked=list(old.ranked), by_id=dict(old.by_id),
                       players={u: PlayerAgg(a.total, a.firsts, a.last_ts) for u, a in old.players.items()},
                       overall=dict(old.overall), group_counts=Counter(old.group_counts),
-                      game_counts=Counter(old.game_counts), max_id=max_id, total_rows=total,
-                      built_at=time.time())
+                      game_counts=Counter(old.game_counts), seen_games=Counter(old.seen_games),
+                      max_id=max_id, total_rows=total, built_at=time.time())
         for u, n in conn.execute('SELECT user_id, COUNT(*) FROM user_with_match WHERE match_id > ? '
                                  'GROUP BY user_id', (old.max_id,)):
             cache.overall[str(u)] = cache.overall.get(str(u), 0) + int(n)
@@ -208,13 +230,13 @@ def load_incremental(path: str, old: Cache) -> tuple[Cache, list[Match], bool]:
 # ──────── 查询(全部走内存) ────────────────────────────────────────────────
 
 def iter_since(cache: Cache, start_ts: float):
-    """倒序遍历 finish 时间 ≥ start_ts 的对局。
+    """倒序遍历 finish 时间 ≥ start_ts 的排位对局(只含计入排位赛的)。
 
     对局按 id 升序,id 越大越晚结束;服务器校时可能让相邻对局的时间略有倒挂,
     越过起点后再多扫一小时余量才停,不会漏掉边界附近的局。
     """
     slack = start_ts - 3600
-    for m in reversed(cache.matches):
+    for m in reversed(cache.ranked):
         if m.ts < slack:
             break
         if m.ts >= start_ts:
