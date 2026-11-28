@@ -7,7 +7,7 @@
     config      data/config.yaml 读写与校验
     lifecycle   启停编排(钩子、面板、API 服务、后台任务、首次同步)
     sync        同步编排:复制 lgtbot.db → 刷新缓存 → 昵称 → 配对学习映射 → 额度检查
-    commands    玩家指令「我的排位」与入群事件检查
+    commands    玩家指令「/排位」与入群事件检查
 
     listener/   监听:gameover(游戏结束消息识别,对照引擎源码)/ hook(before_event 钩子)
     store/      数据:snapshot(复制 lgtbot.db)/ cache(对局缓存)/ names(主框架昵称与群名)

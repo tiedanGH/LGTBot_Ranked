@@ -1,4 +1,4 @@
-"""玩家指令「我的排位」与入群事件检查。
+"""玩家指令「/排位」与入群事件检查。
 
 两者都是普通 @handler,受框架的插件机器人绑定约束,只在本插件机器人上生效。
 
@@ -61,8 +61,8 @@ def render_profile(uid: str, *, mention: str = '') -> str:
     return '\n'.join(lines)
 
 
-@handler(r'^\s*/?(?:我的排位|排位信息|排位额度)\s*$', name='我的排位',
-         desc='查看自己的排位总对局、今日对局、本时段剩余额度与一位率')
+# 框架先按原文匹配，不中再去掉或补上开头的 / 重试一次，所以只写「排位」，「/排位」同样触发
+@handler(r'^排位$', name='排位', desc='查看自己的排位总对局、今日对局、本时段剩余额度与一位率')
 async def my_rank(event, match):
     STATS.incr('commands')
     uid, local = _identity(event)

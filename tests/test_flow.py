@@ -19,6 +19,7 @@ IDMAP = env.m('store.idmap').IDMAP
 RECORDS = env.m('quota.records').RECORDS
 RUNTIME = env.m('store.runtime').RUNTIME
 STATS = env.m('store.stats').STATS
+from core.plugin import decorators  # noqa: E402
 
 GA1, GA2, GX = 'GA1000000000000000000000000000001', 'GA2000000000000000000000000000002', 'GX0000000000000000000000000000009'
 GB1, GB2, GBX = 'GB1000000000000000000000000000001', 'GB2000000000000000000000000000002', 'GBX000000000000000000000000000009'
@@ -160,17 +161,25 @@ async def main():
     ck.eq(len(sender.mutes), n_mutes, '非排位群入群不处理')
 
     print('[玩家指令]')
-    cmd = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[1], union=PA[1], content='我的排位',
-                         et='GROUP_AT_MESSAGE_CREATE')
+    entry = next(h for h in decorators._pending_handlers if h['func'] is commands.my_rank)
+
+    def triggers(text):
+        # 同框架分发：先按原文匹配，不中再去掉或补上开头的 / 重试一次
+        alt = text[1:] if text[:1] == '/' else '/' + text
+        return bool(entry['compiled'].search(text) or entry['compiled'].search(alt))
+
+    ck.check(triggers('/排位') and triggers('排位'), '「/排位」触发查询')
+    ck.check(not any(triggers(t) for t in ('我的排位', '排位信息', '排位额度', '排位赛', '/排位 1')), '只认「/排位」，旧别名与其他文本不触发')
+    cmd = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[1], union=PA[1], content='/排位', et='GROUP_AT_MESSAGE_CREATE')
     await commands.my_rank(cmd, None)
     reply = sender.replies[-1]['content']
     ck.check('排位对局：共 5 局' in reply and '额度已用完' in reply and '一位次数：5 次，一位率 100.0%' in reply,
              f'个人数据 {reply!r}')
     ck.check(f'<@{PB[1]}>' in reply, '群里回复 @ 本人')
-    cmd2 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id='NOBODY', union='', content='我的排位')
+    cmd2 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id='NOBODY', union='', content='/排位')
     await commands.my_rank(cmd2, None)
     ck.check('未能识别你的身份' in sender.replies[-1]['content'], '没有 union 也没映射时说明原因')
-    cmd3 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[4], union=PA[4], content='排位额度')
+    cmd3 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[4], union=PA[4], content='/排位')
     await commands.my_rank(cmd3, None)
     ck.check('还没有排位对局记录' in sender.replies[-1]['content'], '没打过排位的玩家')
 
