@@ -2,13 +2,23 @@
 (function () {
   let data = null;
 
+  /* 大屏按行分组排列，窄屏由 CSS 拆回一项一行；这里没列出的字段各占一行 */
+  const LAYOUT = [
+    ['lgtbot_appid', 'listen_bot_openid'],
+    ['lgtbot_db_path'],
+    ['ranking_groups'],
+    ['period_limit', 'refresh_hours'],
+    ['mute_enabled', 'notice_enabled'],
+    ['api_enabled', 'api_host', 'api_port'],
+  ];
+
   function fieldInput(f, value) {
     const id = 'cf-' + f.key;
     switch (f.kind) {
       case 'bool':
         return `<label class="switch"><input type="checkbox" id="${id}" ${value ? 'checked' : ''}><span class="slider"></span></label>`;
       case 'int':
-        return `<input type="number" id="${id}" value="${esc(value)}" min="${f.min}" max="${f.max}" style="max-width:180px">`;
+        return `<input type="number" id="${id}" value="${esc(value)}" min="${f.min}" max="${f.max}">`;
       case 'lines': {
         /* 每行后面带上群名备注(保存时 # 之后会被忽略),方便核对填的是哪个群 */
         const labels = data.group_labels || {};
@@ -16,7 +26,7 @@
         return `<textarea id="${id}" spellcheck="false" placeholder="每行一个群 openid，# 之后可写备注">${esc(text)}</textarea>`;
       }
       case 'hours':
-        return `<input type="text" id="${id}" value="${esc((value || []).join(', '))}" style="max-width:220px">`;
+        return `<input type="text" id="${id}" value="${esc((value || []).join(', '))}">`;
       case 'appid': {
         const opts = (data.bots || []).map(b => `<option value="${esc(b.appid)}">${esc(b.name)}</option>`).join('');
         return `<input type="text" id="${id}" value="${esc(value)}" list="${id}-list" autocomplete="off">`
@@ -41,11 +51,19 @@
     return '';
   }
 
+  function fieldCell(f, value) {
+    return `<div class="field"><label class="label" for="cf-${esc(f.key)}">${esc(f.label)}</label>${fieldInput(f, value)}`
+         + `<div class="help">${esc(f.help)}</div>${extraHelp(f)}<div class="err-msg" id="cf-err-${esc(f.key)}"></div></div>`;
+  }
+
   function renderForm() {
     const v = data.values;
-    document.getElementById('cf-form').innerHTML = data.schema.map(f =>
-      `<div class="form-row"><div class="label">${esc(f.label)}</div><div>${fieldInput(f, v[f.key])}`
-      + `<div class="help">${esc(f.help)}</div>${extraHelp(f)}<div class="err-msg" id="cf-err-${esc(f.key)}"></div></div></div>`).join('');
+    const byKey = Object.fromEntries(data.schema.map(f => [f.key, f]));
+    const rows = LAYOUT.map(r => r.filter(k => byKey[k])).filter(r => r.length);
+    const placed = new Set(rows.flat());
+    data.schema.forEach(f => { if (!placed.has(f.key)) rows.push([f.key]); });
+    document.getElementById('cf-form').innerHTML = rows.map(r =>
+      `<div class="form-row cols-${r.length}">${r.map(k => fieldCell(byKey[k], v[k])).join('')}</div>`).join('');
     document.getElementById('cf-warnings').innerHTML = (data.warnings || []).map(w =>
       `<div class="notice warn">${esc(w)}</div>`).join('');
   }

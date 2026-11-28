@@ -48,8 +48,12 @@ body {
   border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 8px; cursor: pointer;
 }
 .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
-.icon-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.icon-btn svg .fill { fill: currentColor; stroke: none; }
+/* 图标 sprite(与 LGTBot 主插件同一套图形),页内用 <use href="#i-…"> 引用 */
+.icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ui-icon {
+  width: 18px; height: 18px; flex: 0 0 auto;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
 .tabs { display: flex; gap: 4px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .tab {
   border: 0; background: none; color: var(--muted); padding: 9px 14px; font-size: 14px; cursor: pointer;
@@ -57,7 +61,8 @@ body {
 }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-main { padding: 16px; max-width: 1280px; margin: 0 auto; }
+/* 内容区铺满可用宽度,只留左右边距 */
+main { padding: 16px 20px; }
 .panel { display: none; }
 .panel.active { display: block; }
 
@@ -95,7 +100,11 @@ input, select, textarea {
   padding: 6px 10px; font: inherit; font-size: 13px; outline: none;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-textarea { width: 100%; min-height: 140px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical; }
+textarea {
+  width: 100%; min-height: 140px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; resize: vertical;
+  /* 每行一个群 openid:不自动折行,窄屏横向滚动,免得一个 id 被拆成两行 */
+  white-space: pre; overflow-wrap: normal; overflow-x: auto;
+}
 
 .table-wrap { overflow-x: auto; }
 table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -147,12 +156,20 @@ dl.kv dd { margin: 0; word-break: break-all; }
 }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 
-.form-row { display: grid; grid-template-columns: 210px 1fr; gap: 6px 18px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+/* 配置表单:一行可放多项(cols-N),窄屏在下方 @media 里拆回一项一行 */
+.form-row {
+  display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 12px 28px;
+  padding: 14px 0; border-bottom: 1px solid var(--border);
+}
+.form-row.cols-2 { --cols: 2; }
+.form-row.cols-3 { --cols: 3; }
 .form-row:last-child { border-bottom: 0; }
-.form-row .label { font-weight: 550; padding-top: 6px; }
-.form-row .help { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.form-row .err-msg { color: var(--err); font-size: 12px; margin-top: 4px; }
-.form-row input[type="text"], .form-row input[type="number"], .form-row select { width: 100%; max-width: 520px; }
+.field { min-width: 0; }
+.field .label { display: block; font-weight: 550; margin-bottom: 6px; }
+.field .help { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.field .err-msg { color: var(--err); font-size: 12px; margin-top: 4px; }
+.field .err-msg:empty { display: none; }
+.field input[type="text"], .field input[type="number"], .field select { width: 100%; }
 .switch { position: relative; display: inline-block; width: 40px; height: 22px; margin-top: 4px; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .switch .slider { position: absolute; inset: 0; background: var(--border); border-radius: 999px; transition: .2s; cursor: pointer; }
@@ -179,9 +196,10 @@ dl.kv dd { margin: 0; word-break: break-all; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.err { background: var(--err); color: #fff; }
 
+@media (max-width: 900px) {
+  .form-row { grid-template-columns: 1fr; }
+}
 @media (max-width: 720px) {
   main { padding: 12px; }
-  .form-row { grid-template-columns: 1fr; }
-  .form-row .label { padding-top: 0; }
   ul.checks .title { min-width: 84px; }
 }

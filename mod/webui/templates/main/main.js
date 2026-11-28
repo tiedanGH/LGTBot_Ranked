@@ -113,6 +113,7 @@ setInterval(() => {
 /* ──── 主题:自动(跟随主框架夜间模式)→ 浅色 → 深色 ──── */
 const THEME_KEY = 'lgtbot-ranked-theme';
 const THEME_TITLE = {auto: '主题：自动（跟随主面板）', light: '主题：浅色', dark: '主题：深色'};
+const THEME_ICON = {auto: '#i-theme-auto', light: '#i-theme-light', dark: '#i-theme-dark'};
 let themeMode = 'auto';
 
 function applyTheme(mode) {
@@ -122,7 +123,11 @@ function applyTheme(mode) {
     try { dark = localStorage.getItem('elaina_dark') === '1'; } catch (e) { dark = false; }
   }
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-  document.getElementById('btn-theme').title = THEME_TITLE[themeMode];
+  const btn = document.getElementById('btn-theme');
+  btn.title = THEME_TITLE[themeMode];
+  /* 图标跟着模式换:半圆 = 自动,太阳 = 浅色,月亮 = 深色 */
+  const use = btn.querySelector('use');
+  if (use) use.setAttribute('href', THEME_ICON[themeMode]);
   try { localStorage.setItem(THEME_KEY, themeMode); } catch (e) {}
 }
 document.getElementById('btn-theme').addEventListener('click', () => {
