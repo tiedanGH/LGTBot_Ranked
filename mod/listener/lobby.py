@@ -48,7 +48,7 @@ def check(room: Room, cfg: dict) -> tuple[str, str]:
     """返回 (情况, 提醒文本);情况为空表示这个房间的对局会计入排位赛。"""
     if config.game_key(room.game) not in config.game_keys(cfg):
         games = ' '.join(cfg['ranking_games']) or '未设置'
-        return 'unlisted', f'⚠️ 此游戏不在排位赛比赛游戏清单，不会计入排位赛也不会消耗额度，比赛游戏列表：{games}'
+        return 'unlisted', f'⚠️ 此游戏不在排位赛比赛游戏清单，不计入排位赛也不消耗额度，比赛游戏列表：{games}'
     if room.multiple == 0:
         return 'zero', '⚠️ 无倍率游戏不会被计入排位赛，也不会消耗比赛额度。'
     return '', ''

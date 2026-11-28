@@ -1,10 +1,11 @@
-"""外部查询 API:真实起 HTTP 服务器,逐个接口请求;以及面板页面渲染与各路由。"""
+"""外部查询 API:真实起 HTTP 服务器请求 GET /;以及面板页面渲染与各路由。"""
 
 import asyncio
 import json
 import os
 import re
 import time
+from datetime import datetime
 
 import aiohttp
 
@@ -67,50 +68,36 @@ async def main():
     print('[API]')
     async with aiohttp.ClientSession() as s:
         async with s.get(base + '/') as r:
-            idx = await r.json()
-            ck.eq(r.status, 200, 'GET / 状态码')
-            ck.check('/api/matches' in idx['endpoints'], '索引列出接口')
-            ck.eq(r.headers.get('Access-Control-Allow-Origin'), '*', '允许跨域')
-        async with s.get(base + '/api/names') as r:
-            names = await r.json()
-            body1 = await r.read()
-        ck.eq(names['groups'], {GA1: '排位一群', GA2: '排位二群'}, '群名表')
-        ck.eq(names['players'].get(P[1]), '玩家一', '玩家昵称')
-        ck.eq(names['players'].get(P[3]), '', '查不到昵称时给空串')
-        ck.check(P[5] in names['players'], '没打过排位的排位群成员也在昵称表里')
-        ck.check(P[6] not in names['players'], '只在非排位群出现的玩家不在表里')
-        ck.check(P[7] not in names['players'], '只打过清单外游戏的玩家不在表里')
-        ck.check(names['updated_at'], '带更新时间')
-        async with s.get(base + '/api/names') as r:
-            ck.eq(await r.read(), body1, '重复请求命中序列化缓存')
-        async with s.get(base + '/api/matches') as r:
             data = await r.json()
+            body1 = await r.read()
+            ck.eq(r.status, 200, 'GET / 状态码')
+            ck.eq(r.headers.get('Access-Control-Allow-Origin'), '*', '允许跨域')
+        ck.eq(sorted(data), sorted(['updated_at', 'start_time', 'start_ts', 'games', 'players', 'groups', 'count', 'matches']), '一个接口返回全部数据')
+        ck.eq((data['games'], data['start_time'], data['start_ts']), (_env.TEST_GAMES, None, None), '比赛游戏；未设置开始时间时为 null')
+        ck.eq(data['groups'], {GA1: '排位一群', GA2: '排位二群'}, '群名表')
+        ck.eq(data['players'].get(P[1]), '玩家一', '玩家昵称')
+        ck.eq(data['players'].get(P[3]), '', '查不到昵称时给空串')
+        ck.check(P[5] in data['players'], '没打过排位的排位群成员也在昵称表里')
+        ck.check(P[6] not in data['players'], '只在非排位群出现的玩家不在表里')
+        ck.check(P[7] not in data['players'], '只打过清单外游戏的玩家不在表里')
+        ck.check(data['updated_at'], '带更新时间')
         ck.eq(data['count'], 2, '只返回排位群里计入排位的对局')
         m0 = data['matches'][0]
         ck.eq(sorted(m0), sorted(['match_id', 'end_time', 'end_ts', 'group_openid', 'game', 'multiple', 'players']), '对局字段')
-        ck.eq([(p['openid'], p['score'], p['rank']) for p in m0['players']],
-              [(P[1], 30, 1), (P[2], 20, 2), (P[3], 20, 2), (P[4], 5, 4)], '玩家按名次，并列同名次')
+        ck.eq([(p['openid'], p['score'], p['rank']) for p in m0['players']], [(P[1], 30, 1), (P[2], 20, 2), (P[3], 20, 2), (P[4], 5, 4)], '玩家按名次，并列同名次')
         ck.check(re.match(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$', m0['end_time']), '结束时间格式')
-        ck.eq(data['matches'][1]['group_openid'], GA2, '所在群 openid')
-        async with s.get(base + f'/api/matches?group={GA2}') as r:
-            ck.eq([m['group_openid'] for m in (await r.json())['matches']], [GA2], '按群过滤')
-        async with s.get(base + '/api/matches?since_id=1') as r:
-            ck.eq([m['match_id'] for m in (await r.json())['matches']], [3], 'since_id 增量')
-        async with s.get(base + '/api/matches?limit=1') as r:
-            ck.eq([m['match_id'] for m in (await r.json())['matches']], [3], 'limit 取最近 N 局')
-        async with s.get(base + '/api/matches?since_id=abc') as r:
-            ck.eq(r.status, 400, '非法参数 400')
-        async with s.get(base + '/api/all') as r:
-            both = await r.json()
-            ck.check('players' in both and 'groups' in both and both['count'] == 2, '合并接口')
-        async with s.get(base + '/nope') as r:
-            ck.eq((r.status, 'error' in await r.json()), (404, True), '未知路径 404 JSON')
-        async with s.post(base + '/api/names') as r:
+        ck.eq([m['group_openid'] for m in data['matches']], [GA1, GA2], '所在群 openid')
+        async with s.get(base + '/') as r:
+            ck.eq(await r.read(), body1, '重复请求命中序列化缓存')
+        for path in ('/api/all', '/api/names', '/api/matches', '/nope'):
+            async with s.get(base + path) as r:
+                ck.eq((r.status, 'error' in await r.json()), (404, True), f'{path} 返回 404 JSON')
+        async with s.post(base + '/') as r:
             ck.eq(r.status, 405, '只支持 GET')
-        async with s.options(base + '/api/names') as r:
+        async with s.options(base + '/') as r:
             ck.eq(r.status, 204, 'OPTIONS 预检')
-    ck.eq(STATS.api_by_path.get('/api/names'), 2, '按接口计数')
-    ck.check(STATS.get('api_calls') >= 8 and STATS.api_today() >= 8, '总数与今日计数')
+    ck.eq(STATS.api_by_path.get('/'), 2, '按接口计数')
+    ck.check(STATS.get('api_calls') >= 2 and STATS.api_today() >= 2, '总数与今日计数')
 
     print('[面板页面]')
     html = web_pages.get_page_html(webui.PAGE_KEY)
@@ -132,7 +119,7 @@ async def main():
     ck.check(any(r['openid'] == P[5] and r['total'] == 0 for r in pl['rows']), '玩家列表含未参赛成员')
     status, st = await call('GET', webui.ROUTE + '/stats')
     ck.eq(st['totals']['matches'], 2, '统计总对局')
-    ck.check(st['api']['total'] >= 8, '统计里有 API 调用数')
+    ck.check(st['api']['total'] >= 2, '统计里有 API 调用数')
     ck.eq(len(st['daily']), 14, '近 14 天')
     status, cf = await call('GET', webui.ROUTE + '/config')
     ck.eq(cf['group_labels'], {GA1: '排位一群', GA2: '排位二群'}, '配置页排位群带群名备注')
@@ -143,13 +130,22 @@ async def main():
     status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 0}})
     ck.check(res['ok'] is False and 'period_limit' in res['errors'], '非法值逐项返回')
     new_port = _env.free_port()
-    status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 3, 'api_port': new_port}})
+    start = datetime.fromtimestamp(now - 15).strftime('%Y-%m-%d %H:%M:%S')
+    t1 = time.time()
+    status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 3, 'api_port': new_port, 'ranked_start': start}})
     ck.check(res['ok'] and config.get()['period_limit'] == 3, '保存生效')
+    for _ in range(100):
+        await asyncio.sleep(0.05)
+        if (RUNTIME.last_sync or {}).get('ts', 0) > t1 and not sync.SYNC.running and not sync.SYNC._handle:
+            break
     async with aiohttp.ClientSession() as s:
-        async with s.get(f'http://127.0.0.1:{new_port}/api/names') as r:
+        async with s.get(f'http://127.0.0.1:{new_port}/') as r:
             ck.eq(r.status, 200, '改端口后 API 在新端口上')
+            data = await r.json()
+        ck.eq((data['start_time'], data['start_ts']), (start, int(datetime.strptime(start, '%Y-%m-%d %H:%M:%S').timestamp())), '返回开始时间')
+        ck.eq([m['match_id'] for m in data['matches']], [3], '设了开始时间后只返回此后结束的对局')
         try:
-            async with s.get(base + '/api/names', timeout=aiohttp.ClientTimeout(total=2)) as r:
+            async with s.get(base + '/', timeout=aiohttp.ClientTimeout(total=2)) as r:
                 ck.check(False, '旧端口应已关闭')
         except aiohttp.ClientError:
             ck.check(True, '旧端口已关闭')
