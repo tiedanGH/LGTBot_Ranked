@@ -21,7 +21,7 @@ from . import framework, paths
 class Field:
     key: str
     default: object
-    kind: str        # str / appid / openid / path / lines / int / hours / tz / bool / host
+    kind: str        # str / appid / openid / path / lines / int / hours / bool / host
     label: str
     help: str
     min: int = 0
@@ -40,9 +40,7 @@ FIELDS: tuple[Field, ...] = (
     Field('period_limit', 5, 'int', '单时段对局上限',
           '每个刷新时段内，玩家在全部排位群合计可打的排位局数', 1, 1000),
     Field('refresh_hours', [6, 18], 'hours', '每日刷新时刻',
-          '整点，逗号分隔；每到一个刷新时刻额度重置为上限'),
-    Field('timezone', 'Asia/Shanghai', 'tz', '时区',
-          '刷新时刻与「今日」按此时区计算；填 local 表示跟随服务器时区'),
+          '整点，逗号分隔，按服务器本地时间；每到一个刷新时刻额度重置为上限'),
     Field('mute_enabled', True, 'bool', '达到上限自动禁言',
           '打满上限后在全部排位群禁言到下一个刷新时刻（需要本插件机器人是群管理员）'),
     Field('notice_enabled', True, 'bool', '禁言后发提示',
@@ -135,16 +133,6 @@ def _parse(f: Field, value):
         if not hours:
             return list(f.default), '至少填一个刷新时刻'
         return sorted(hours), ''
-    if f.kind == 'tz':
-        text = str(value or '').strip() or 'local'
-        if text.lower() == 'local':
-            return 'local', ''
-        try:
-            from zoneinfo import ZoneInfo
-            ZoneInfo(text)
-        except Exception:
-            return f.default, '无法识别的时区（如 Asia/Shanghai，或填 local）'
-        return text, ''
     if f.kind == 'bool':
         if isinstance(value, bool):
             return value, ''

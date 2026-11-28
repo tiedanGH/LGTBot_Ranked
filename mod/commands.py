@@ -36,10 +36,10 @@ def render_profile(uid: str, *, mention: str = '') -> str:
     c = cache_mod.current()
     agg = c.players.get(uid)
     q = enforcer.quota_of(uid, cfg)
-    day_start, day_end = period_mod.day_range(cfg)
+    day_start, day_end = period_mod.day_range()
     today = sum(1 for m in cache_mod.iter_since(c, day_start)
                 if m.ts < day_end and any(x.uid == uid for x in m.players))
-    until = period_mod.fmt_clock(q['period'].end, cfg)
+    until = period_mod.fmt_clock(q['period'].end)
     title = f'📊 **排位数据**{" · " + mention if mention else ""}'
     if agg is None or not agg.total:
         lines = [title, '', '还没有排位对局记录。',

@@ -49,7 +49,7 @@ def data() -> dict:
                          f'LGTBot openid：{target}' if target else '未配置要监听的 LGTBot openid（配置页可从最近看到的机器人里选）'))
 
     if RUNTIME.last_union_seen:
-        checks.append(_check('ok', 'union 映射', f'最近一次收到带 union_group_openid 的消息：{iso(RUNTIME.last_union_seen, cfg)}'))
+        checks.append(_check('ok', 'union 映射', f'最近一次收到带 union_group_openid 的消息：{iso(RUNTIME.last_union_seen)}'))
     else:
         checks.append(_check('warn', 'union 映射', '还没收到过带 union_group_openid 的消息；需要本插件机器人开通 union_openid 权限，'
                                                   '并在排位群开启接收全部消息'))
@@ -60,7 +60,7 @@ def data() -> dict:
     db_path = paths.resolve(cfg['lgtbot_db_path'])
     if os.path.isfile(db_path):
         st = os.stat(db_path)
-        checks.append(_check('ok', 'lgtbot.db', f'{db_path}（{st.st_size / 1024:.0f} KB，修改于 {iso(st.st_mtime, cfg)}）'))
+        checks.append(_check('ok', 'lgtbot.db', f'{db_path}（{st.st_size / 1024:.0f} KB，修改于 {iso(st.st_mtime)}）'))
     else:
         checks.append(_check('err', 'lgtbot.db', f'文件不存在：{db_path}'))
 
@@ -71,7 +71,7 @@ def data() -> dict:
     elif n.refreshed_at:
         src = '框架只读连接' if n.source == 'log_service' else '直接读取文件'
         checks.append(_check('ok', '主框架用户库', f'{src}；昵称 {len(n.players)} 个、群名 {len(n.groups)} 个，'
-                                                   f'刷新于 {iso(n.refreshed_at, cfg)}'))
+                                                   f'刷新于 {iso(n.refreshed_at)}'))
 
     api = RUNTIME.api or {}
     if api.get('running'):
@@ -93,26 +93,26 @@ def data() -> dict:
     p = period_mod.current(cfg)
     last_sync = dict(RUNTIME.last_sync or {})
     if last_sync.get('ts'):
-        last_sync['time'] = iso(last_sync['ts'], cfg)
+        last_sync['time'] = iso(last_sync['ts'])
     last_go = dict(RUNTIME.last_gameover or {})
     if last_go.get('ts'):
-        last_go['time'] = iso(last_go['ts'], cfg)
+        last_go['time'] = iso(last_go['ts'])
         last_go['group_name'] = n.groups.get(last_go.get('a_gid', ''), '')
     snap = dict(RUNTIME.snapshot or {})
     if snap.get('copied_at'):
-        snap['time'] = iso(snap['copied_at'], cfg)
+        snap['time'] = iso(snap['copied_at'])
     return {
         'checks': checks,
         'groups': group_rows,
         'cache': {'matches': len(c.matches), 'players': len(c.players), 'max_id': c.max_id,
-                  'total_rows': c.total_rows, 'built_at': iso(c.built_at, cfg)},
-        'period': {'start': iso(p.start_ts, cfg), 'end': iso(p.end_ts, cfg),
-                   'until': period_mod.fmt_clock(p.end, cfg), 'limit': cfg['period_limit']},
+                  'total_rows': c.total_rows, 'built_at': iso(c.built_at)},
+        'period': {'start': iso(p.start_ts), 'end': iso(p.end_ts),
+                   'until': period_mod.fmt_clock(p.end), 'limit': cfg['period_limit']},
         'last_sync': last_sync,
         'last_gameover': last_go,
         'snapshot': snap,
         'syncing': sync.SYNC.running,
         'pending': sync.SYNC.pending,
         'last_processed': RUNTIME.last_processed,
-        'now': iso(time.time(), cfg),
+        'now': iso(time.time()),
     }

@@ -20,7 +20,7 @@ def data() -> dict:
     c = cache_mod.current()
     n = names_mod.current()
     p = period_mod.current(cfg)
-    day_start, day_end = period_mod.day_range(cfg)
+    day_start, day_end = period_mod.day_range()
     today_matches = cache_mod.matches_between(c, day_start, day_end)
     period_matches = cache_mod.matches_between(c, p.start_ts, p.end_ts)
 
@@ -33,11 +33,11 @@ def data() -> dict:
             'period': sum(1 for m in period_matches if m.group == gid),
         })
 
-    now = period_mod.now_dt(cfg)
+    now = period_mod.now_dt()
     daily = []
     for back in range(_DAYS - 1, -1, -1):
         d = (now - timedelta(days=back)).date()
-        s, e = period_mod.day_range(cfg, period_mod._at(d, 12, period_mod.get_tz(cfg)).timestamp())
+        s, e = period_mod.day_range_of(d)
         daily.append({'date': d.strftime('%m-%d'), 'count': len(cache_mod.matches_between(c, s, e))})
 
     recent = []
@@ -62,7 +62,7 @@ def data() -> dict:
             'by_day': sorted(STATS.api_by_day.items())[-_DAYS:],
         },
         'counters': counters,
-        'since': iso(STATS.since, cfg),
+        'since': iso(STATS.since),
         'groups': group_rows,
         'games': [{'game': g, 'count': k} for g, k in c.game_counts.most_common(30)],
         'daily': daily,

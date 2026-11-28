@@ -22,9 +22,6 @@
         return `<input type="text" id="${id}" value="${esc(value)}" list="${id}-list" autocomplete="off">`
              + `<datalist id="${id}-list">${opts}</datalist>`;
       }
-      case 'tz':
-        return `<input type="text" id="${id}" value="${esc(value)}" list="${id}-list" style="max-width:260px">`
-             + `<datalist id="${id}-list"><option value="Asia/Shanghai"><option value="local"><option value="UTC"></datalist>`;
       default:
         return `<input type="text" id="${id}" value="${esc(value)}" spellcheck="false">`;
     }

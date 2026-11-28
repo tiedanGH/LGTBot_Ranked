@@ -101,7 +101,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - 对局所在群直接禁言；其他排位群先查成员（`GET /v2/groups/{g}/members/{m}`，30 QPM，内邀能力），不在群内跳过并打警告；接口无权限（11253）时退回框架记录的群成员
 - 主框架的禁言接口失败时只返回 `(False, 响应)` 不上报，失败要自己 `framework.report()`；**消息发送**失败框架会自动回发 api_error 模板，不需要再处理
 - 首次运行以当时最大对局 id 为基线不追溯；`runtime.last_processed` 之后的对局才做额度检查，热重载不会重复禁言
-- 时区默认 `Asia/Shanghai`（玩家在国内，服务器时区可能不同）；lgtbot.db 的 `finish_time` 是服务器本地时间，换成时间戳再比较
+- 刷新时刻与「今日」一律按服务器本地时间，与 lgtbot.db 的 `finish_time`（引擎写入时的服务器本地时间）同一时区，不提供时区配置
 
 ### 5.6 热重载
 

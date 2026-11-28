@@ -40,7 +40,7 @@ def data() -> dict:
     for appid, bots in IDMAP.seen_bots.items():
         for openid, info in bots.items():
             seen_bots.append({'appid': appid, 'openid': openid, 'name': info.get('name', ''),
-                              'last': iso(info.get('last'), cfg), 'groups': len(info.get('groups') or [])})
+                              'last': iso(info.get('last')), 'groups': len(info.get('groups') or [])})
     seen_bots.sort(key=lambda r: r['last'], reverse=True)
 
     seen_groups = []
@@ -52,7 +52,7 @@ def data() -> dict:
             union = info.get('union', '')
             seen_groups.append({'appid': appid, 'b_gid': b_gid, 'union': union,
                                 'name': a_names.get(union) or b_names.get(b_gid, ''),
-                                'last': iso(info.get('last'), cfg),
+                                'last': iso(info.get('last')),
                                 'configured': bool(union and union in cfg['ranking_groups'])})
     seen_groups.sort(key=lambda r: r['last'], reverse=True)
 

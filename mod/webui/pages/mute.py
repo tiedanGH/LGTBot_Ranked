@@ -24,8 +24,8 @@ def data() -> dict:
         for a_gid, g in (entry.get('groups') or {}).items():
             groups.append({'a_gid': a_gid, 'name': group_name(a_gid), 'status': g.get('status', ''),
                            'status_text': STATUS_TEXT.get(g.get('status', ''), g.get('status', '')),
-                           'until': g.get('until', ''), 'msg': g.get('msg', ''), 'time': iso(g.get('at'), cfg)})
-        info.update({'count': counts.get(uid, entry.get('count', 0)), 'time': iso(entry.get('at'), cfg),
+                           'until': g.get('until', ''), 'msg': g.get('msg', ''), 'time': iso(g.get('at'))})
+        info.update({'count': counts.get(uid, entry.get('count', 0)), 'time': iso(entry.get('at')),
                      'source': _SOURCE_TEXT.get(entry.get('source', ''), entry.get('source', '')),
                      'match_id': entry.get('match_id'), 'groups': groups})
         capped.append(info)
@@ -33,17 +33,17 @@ def data() -> dict:
     log = []
     for e in reversed(RECORDS.log[-_LOG_LIMIT:]):
         info = player_info(e.get('uid', ''), cfg)
-        log.append({'time': iso(e.get('ts'), cfg), 'player': info['label'], 'openid': info['openid'],
+        log.append({'time': iso(e.get('ts')), 'player': info['label'], 'openid': info['openid'],
                     'group': group_name(e.get('a_gid', '')) or e.get('a_gid', ''),
                     'status': e.get('status', ''), 'status_text': STATUS_TEXT.get(e.get('status', ''), e.get('status', '')),
                     'until': e.get('until', ''), 'msg': e.get('msg', ''),
                     'source': _SOURCE_TEXT.get(e.get('source', ''), e.get('source', ''))})
     over = sum(1 for n in counts.values() if n >= int(cfg['period_limit']))
     return {
-        'settings': {'limit': cfg['period_limit'], 'hours': cfg['refresh_hours'], 'timezone': cfg['timezone'],
+        'settings': {'limit': cfg['period_limit'], 'hours': cfg['refresh_hours'],
                      'mute_enabled': cfg['mute_enabled'], 'notice_enabled': cfg['notice_enabled']},
-        'period': {'key': p.key, 'start': iso(p.start_ts, cfg), 'end': iso(p.end_ts, cfg),
-                   'until': period_mod.fmt_clock(p.end, cfg), 'end_ts': p.end_ts},
+        'period': {'key': p.key, 'start': iso(p.start_ts), 'end': iso(p.end_ts),
+                   'until': period_mod.fmt_clock(p.end), 'end_ts': p.end_ts},
         'over_limit': over,
         'capped': capped,
         'log': log,

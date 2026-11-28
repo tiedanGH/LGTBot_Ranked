@@ -177,7 +177,7 @@ async def mute_everywhere(bot, appid: str, uids: list[str], *, source: str, orig
 
 def _gameover_notice(appid: str, uids: list[str], results: dict[str, dict], cfg: dict) -> str:
     limit = int(cfg['period_limit'])
-    until = period_mod.fmt_clock(period_mod.current(cfg).end, cfg)
+    until = period_mod.fmt_clock(period_mod.current(cfg).end)
     lines = ['⏳ **排位额度已用完**', '']
     if not cfg['mute_enabled']:
         lines.append(f'{" ".join(mention(appid, u) for u in uids)} 本时段排位已达 {limit} 局上限，'
@@ -199,7 +199,7 @@ def _gameover_notice(appid: str, uids: list[str], results: dict[str, dict], cfg:
 
 
 def join_notice(appid: str, uid: str, result: dict, q: dict, cfg: dict) -> str:
-    until = period_mod.fmt_clock(q['period'].end, cfg)
+    until = period_mod.fmt_clock(q['period'].end)
     head = f'⏳ {mention(appid, uid)} 本时段排位额度已用完（{q["count"]}/{q["limit"]} 局）'
     if result.get('status') == 'muted':
         return f'{head}，已禁言至 {until}（下次刷新）。'

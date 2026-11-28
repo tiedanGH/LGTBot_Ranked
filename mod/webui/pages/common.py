@@ -8,10 +8,10 @@ from ...store import names as names_mod
 from ...store.idmap import IDMAP
 
 
-def iso(ts: float | None, cfg: dict | None = None) -> str:
+def iso(ts: float | None) -> str:
     if not ts:
         return ''
-    return period_mod.now_dt(cfg or config.get(), ts).strftime('%Y-%m-%d %H:%M:%S')
+    return period_mod.now_dt(ts).strftime('%Y-%m-%d %H:%M:%S')
 
 
 def short(uid: str) -> str:

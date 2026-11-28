@@ -24,6 +24,7 @@ ck.eq(cfg['period_limit'], 5, '默认上限')
 ck.eq(cfg['refresh_hours'], [6, 18], '默认刷新时刻')
 ok, errors, clean = config.save({'ranking_groups': 'AAAAAAAA  # 一群\nBBBBBBBB\n\nAAAAAAAA', 'refresh_hours': '18, 6,6',
                                  'period_limit': '7', 'mute_enabled': 'false', 'timezone': 'Asia/Shanghai'})
+ck.check('timezone' not in clean, '已移除的时区配置项被忽略')
 ck.check(ok, f'合法配置可保存 {errors}')
 ck.eq(clean['ranking_groups'], ['AAAAAAAA', 'BBBBBBBB'], '群号去备注去重')
 ck.eq(clean['refresh_hours'], [6, 18], '刷新时刻排序去重')
@@ -31,10 +32,10 @@ ck.eq(clean['period_limit'], 7, '整数解析')
 ck.eq(clean['mute_enabled'], False, '布尔解析')
 reloaded = config.load()
 ck.eq(reloaded['ranking_groups'], ['AAAAAAAA', 'BBBBBBBB'], '写盘后重读一致')
-ok, errors, _ = config.save({'period_limit': 0, 'refresh_hours': '25', 'ranking_groups': 'bad id!', 'timezone': 'Mars/Base',
+ok, errors, _ = config.save({'period_limit': 0, 'refresh_hours': '25', 'ranking_groups': 'bad id!',
                              'lgtbot_appid': 'abc', 'api_port': 70000})
 ck.check(not ok, '非法配置拒绝保存')
-ck.eq(sorted(errors), sorted(['period_limit', 'refresh_hours', 'ranking_groups', 'timezone', 'lgtbot_appid', 'api_port']),
+ck.eq(sorted(errors), sorted(['period_limit', 'refresh_hours', 'ranking_groups', 'lgtbot_appid', 'api_port']),
       '逐项报错')
 ck.eq(config.load()['period_limit'], 7, '拒绝保存时不改动文件')
 with open(paths.data_file('config.yaml'), 'a', encoding='utf-8') as f:
@@ -53,13 +54,12 @@ text = config.render(config.defaults())
 ck.check('# 排位群：' in text and 'ranking_groups: []' in text, '渲染带注释')
 
 print('[period]')
-sh = {'refresh_hours': [6, 18], 'timezone': 'Asia/Shanghai'}
-from zoneinfo import ZoneInfo
-tz = ZoneInfo('Asia/Shanghai')
+sh = {'refresh_hours': [6, 18]}
 
 
 def at(y, mo, d, h, mi=0):
-    return datetime(y, mo, d, h, mi, tzinfo=tz).timestamp()
+    """服务器本地时间的墙上时刻 → 时间戳(刷新时刻一律按本地时间算)。"""
+    return datetime(y, mo, d, h, mi).timestamp()
 
 
 p = period.current(sh, at(2026, 11, 14, 10, 0))
@@ -70,16 +70,15 @@ p = period.current(sh, at(2026, 11, 14, 3, 0))
 ck.eq((p.start.day, p.start.hour, p.end.day, p.end.hour), (13, 18, 14, 6), '凌晨 3 点 → 前一天 18 点~6 点')
 p = period.current(sh, at(2026, 11, 14, 18, 0))
 ck.eq((p.start.hour, p.end.hour), (18, 6), '正好 18:00 属于新时段')
-ck.eq(period.rfc3339(period.current(sh, at(2026, 11, 14, 10)).end), '2026-11-14T18:00:00+08:00', 'RFC3339 带 +08:00')
-ck.eq(period.fmt_clock(period.current(sh, at(2026, 11, 14, 10)).end, sh, at(2026, 11, 14, 10)), '18:00', '当天只写时刻')
-ck.eq(period.fmt_clock(period.current(sh, at(2026, 11, 14, 20)).end, sh, at(2026, 11, 14, 20)), '明天 06:00', '次日写明天')
-one = {'refresh_hours': [0], 'timezone': 'Asia/Shanghai'}
-p = period.current(one, at(2026, 11, 14, 10))
+ck.eq(period.rfc3339(period.current(sh, at(2026, 11, 14, 10)).end),
+      datetime(2026, 11, 14, 18).astimezone().isoformat(timespec='seconds'), 'RFC3339 带服务器本地时区偏移')
+ck.eq(period.fmt_clock(period.current(sh, at(2026, 11, 14, 10)).end, at(2026, 11, 14, 10)), '18:00', '当天只写时刻')
+ck.eq(period.fmt_clock(period.current(sh, at(2026, 11, 14, 20)).end, at(2026, 11, 14, 20)), '明天 06:00', '次日写明天')
+p = period.current({'refresh_hours': [0]}, at(2026, 11, 14, 10))
 ck.eq((p.start.day, p.end.day), (14, 15), '只设 0 点即按自然日')
-s, e = period.day_range(sh, at(2026, 11, 14, 1))
-ck.eq(e - s, 86400, '今日范围 24 小时')
-loc = period.current({'refresh_hours': [6, 18], 'timezone': 'local'})
-ck.check(loc.start < loc.end, 'local 时区可用')
+s, e = period.day_range(at(2026, 11, 14, 1))
+ck.eq((datetime.fromtimestamp(s).hour, datetime.fromtimestamp(e).day), (0, 15), '今日范围从 0 点到次日 0 点')
+ck.eq(period.day_range_of(datetime(2026, 11, 14).date()), (at(2026, 11, 14, 0), at(2026, 11, 15, 0)), '指定日期的范围')
 
 print('[gameover]')
 ordered = [('UA', 30, 5, 3, 1.2345678), ('UB', 10, -5, -3, -0.5), ('UC', 10, 0, 0, 0.0)]

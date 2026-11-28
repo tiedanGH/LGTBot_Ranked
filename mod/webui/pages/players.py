@@ -19,7 +19,7 @@ def data() -> dict:
     n = names_mod.current()
     p = period_mod.current(cfg)
     RECORDS.ensure_period(p.key)
-    day_start, day_end = period_mod.day_range(cfg)
+    day_start, day_end = period_mod.day_range()
     in_period = cache_mod.counts_between(c, p.start_ts, p.end_ts)
     today = cache_mod.counts_between(c, day_start, day_end)
     limit = int(cfg['period_limit'])
@@ -43,12 +43,12 @@ def data() -> dict:
             'period': used,
             'today': today.get(uid, 0),
             'remaining': max(0, limit - used),
-            'last': iso(agg.last_ts, cfg) if agg and agg.last_ts else '',
+            'last': iso(agg.last_ts) if agg and agg.last_ts else '',
             'capped': used >= limit,
             'mute': '、'.join(sorted(set(statuses))),
             'mapped': bool(listener_ids(uid)),
         })
         rows.append(info)
     rows.sort(key=lambda r: (-r['period'], -r['total'], r['label']))
-    return {'rows': rows, 'limit': limit, 'until': period_mod.fmt_clock(p.end, cfg),
-            'period': {'start': iso(p.start_ts, cfg), 'end': iso(p.end_ts, cfg)}}
+    return {'rows': rows, 'limit': limit, 'until': period_mod.fmt_clock(p.end),
+            'period': {'start': iso(p.start_ts), 'end': iso(p.end_ts)}}

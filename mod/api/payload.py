@@ -7,9 +7,8 @@ openid 一律是 LGTBot 机器人视角(= lgtbot.db 与 LGTBot 主框架用户�
 from __future__ import annotations
 
 import json
-from datetime import datetime
 
-from .. import config, ranking
+from .. import ranking
 from ..quota import period as period_mod
 from ..store import cache as cache_mod
 from ..store import names as names_mod
@@ -21,8 +20,7 @@ def _updated_at() -> str:
     c = cache_mod.current()
     if not c.built_at:
         return ''
-    cfg = config.get()
-    return period_mod.now_dt(cfg, c.built_at).isoformat(timespec='seconds')
+    return period_mod.now_dt(c.built_at).isoformat(timespec='seconds')
 
 
 def names_payload() -> dict:
@@ -83,7 +81,3 @@ def cached(name: str, builder) -> bytes:
     body = dumps(builder())
     _memo[name] = (key, body)
     return body
-
-
-def now_iso() -> str:
-    return datetime.now().astimezone().isoformat(timespec='seconds')

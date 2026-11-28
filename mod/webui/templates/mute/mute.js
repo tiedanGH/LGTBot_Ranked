@@ -11,7 +11,7 @@
     const s = d.settings, p = d.period;
     document.getElementById('mu-cards').innerHTML = [
       ['单时段上限', s.limit + ' 局', '刷新：' + s.hours.map(h => String(h).padStart(2, '0') + ':00').join('、')],
-      ['距下次刷新', countdown(p.end_ts), p.until + '（' + s.timezone + '）'],
+      ['距下次刷新', countdown(p.end_ts), p.until + '（服务器时间）'],
       ['本时段达上限', d.over_limit + ' 人', '已记录 ' + d.capped.length + ' 人'],
       ['自动禁言', s.mute_enabled ? '开启' : '关闭', s.notice_enabled ? '禁言后发提示' : '不发提示'],
     ].map(x => `<div class="stat"><div class="label">${esc(x[0])}</div><div class="value">${esc(x[1])}</div>`
