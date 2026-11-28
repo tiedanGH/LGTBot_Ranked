@@ -58,7 +58,8 @@ def observe(event) -> None:
         return
 
     b_gid = str(d.get('group_openid') or d.get('group_id') or '')
-    union_group = str(d.get('union_group_openid') or '')
+    # 新版框架直接解析成 event.union_group_openid;旧版框架没有这个字段,退回读原始事件
+    union_group = str(getattr(event, 'union_group_openid', '') or d.get('union_group_openid') or '')
     if b_gid:
         if union_group:
             IDMAP.learn_group(appid, b_gid, union_group)

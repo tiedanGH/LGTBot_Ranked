@@ -111,6 +111,10 @@ class IdMap:
     def union_of_group(self, appid, group: str) -> str:
         return self._rev_groups.get(str(appid), {}).get(str(group or ''), '')
 
+    def mapped_groups(self, appid) -> set[str]:
+        """已经知道 union_group_openid 的本插件机器人群 openid。"""
+        return set(self._rev_groups.get(str(appid), {}))
+
     def appids(self) -> list[str]:
         return sorted(set(self.users) | set(self.groups))
 

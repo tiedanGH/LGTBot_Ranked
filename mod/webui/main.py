@@ -101,6 +101,11 @@ async def _action(request: web.Request) -> web.Response:
         return _json({'ok': True, 'msg': f'已刷新：昵称 {len(n.players)} 个、群名 {len(n.groups)} 个'})
     if action == 'enforce':
         return _json(await enforcer.enforce_period())
+    if action == 'fill_groups':
+        result = await ranking.fill_group_mapping()
+        if result.get('ok'):
+            sync.SYNC.request('config', delay=0.2)    # 误填成本机器人群 id 的排位群换算后要重建缓存
+        return _json(result)
     if action == 'unmute':
         uid = str((body or {}).get('uid') or '')
         if not uid:

@@ -123,7 +123,7 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
             _done(uid, 'disabled')
             continue
         if not b_gid:
-            _done(uid, 'unmapped_group', '该群还没出现过带 union_group_openid 的消息')
+            _done(uid, 'unmapped_group', '该群还没出现过带 union_group_openid 的消息，可在面板概览点「补全群映射」')
             continue
         b_uid = IDMAP.member_of(appid, uid)
         if not b_uid:
@@ -280,7 +280,7 @@ async def on_member_join(event) -> None:
         return
     d = event.get('d') if hasattr(event, 'get') else None
     d = d if isinstance(d, dict) else {}
-    union_group = str(d.get('union_group_openid') or '')
+    union_group = str(getattr(event, 'union_group_openid', '') or d.get('union_group_openid') or '')
     if union_group:
         IDMAP.learn_group(appid, b_gid, union_group)
     a_gid = union_group or IDMAP.union_of_group(appid, b_gid)

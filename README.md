@@ -33,7 +33,7 @@ before_event 钩子 ── 只看本插件机器人的事件；学习 union ↔ 
 
 - **为什么用钩子**：主框架的「屏蔽其他机器人」（`non_at_message.ignore_bot_sender`，默认开启）在插件分发之前就丢掉了机器人发的消息，普通 `@handler` 收不到 LGTBot 的消息；`before_event` 钩子在这道过滤之前执行，开关开不开都能监听。
 - **游戏结束的判定**：对照引擎 `bot_core/match/match_running.cc::ApplyChildGameOverFromScores`，结算是一条以「游戏结束，公布分数：」开头的消息，只有带「游戏结果写入数据库成功」的那种写了 lgtbot.db；「游戏结果不记录」「写入数据库失败」都不计。引擎先提交事务再发消息，收到消息时库里一定已有这一局。
-- **跨机器人 id**：QQ 的 openid 按机器人隔离，同一玩家 / 群在两个机器人下 id 不同。两个机器人都开通 union_openid 并把主 union_openid 绑定为 LGTBot 机器人的 appid 后，本插件机器人收到的 `author.union_openid` / `union_group_openid` 就是 LGTBot 视角的 id（= lgtbot.db 的 id）。数据、API、面板用 LGTBot 这套 id；禁言、回复、入群用本插件机器人自己的 id，插件自动维护两者的映射（来源：群消息作者与 @ 列表、游戏结束消息与新对局的按序配对、入群事件、成员查询接口）。
+- **跨机器人 id**：QQ 的 openid 按机器人隔离，同一玩家 / 群在两个机器人下 id 不同。两个机器人都开通 union_openid 并把主 union_openid 绑定为 LGTBot 机器人的 appid 后，本插件机器人收到的 `author.union_openid` / `union_group_openid` 就是 LGTBot 视角的 id（= lgtbot.db 的 id）。数据、API、面板用 LGTBot 这套 id；禁言、回复、入群用本插件机器人自己的 id，插件自动维护两者的映射（来源：群消息作者与 @ 列表、游戏结束消息与新对局的按序配对、入群事件、成员查询接口、群资料接口）。
 
 ## 部署
 
@@ -49,7 +49,7 @@ before_event 钩子 ── 只看本插件机器人的事件；学习 union ↔ 
    - **lgtbot.db 路径**：默认 `plugins/LGTBot_ElainaBot/data/engine/lgtbot.db`，页面会显示是否存在
    - **监听的 LGTBot openid**：在「最近看到的机器人」里点「填入」（LGTBot 在本插件机器人视角下的 id）
    - **排位群**：在「最近看到的群」里点「加入排位群」，或每行手填一个 LGTBot 视角的群 openid
-6. 「概览」标签的运行检查全绿即可。
+6. 「概览」标签的运行检查全绿即可。排位群显示「未映射」时，等群里出现一条消息会自动对上，也可以点「补全群映射」主动查询群资料。
 
 首次运行会以当时 lgtbot.db 的最大对局 id 为基线，不追溯插件安装前的对局。
 

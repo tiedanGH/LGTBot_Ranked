@@ -110,6 +110,16 @@ class FakeSender:
         self.replies: list[dict] = []
         self.member_queries: list[tuple[str, str]] = []
         self.records: dict[str, dict] = {}              # get_group_record 返回值
+        self.group_infos: dict[str, dict] = {}          # get_group_info 返回值
+        self.info_queries: list[str] = []
+
+    async def get_group_info(self, group_id, *, return_error=False):
+        self.info_queries.append(group_id)
+        data = self.group_infos.get(group_id)
+        if data is None:
+            err = {'err_code': 11253, 'message': '应用无接口访问权限'}
+            return (None, err) if return_error else None
+        return (dict(data), None) if return_error else dict(data)
 
     async def get_json(self, endpoint, **kw):
         parts = endpoint.strip('/').split('/')

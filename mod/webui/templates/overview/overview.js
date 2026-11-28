@@ -38,6 +38,8 @@
                  + `<td>${local}</td><td class="num">${fmtNum(g.matches)}</td></tr>`;
           }).join('')
       : '<tr><td class="empty">还没有配置排位群</td></tr>';
+    document.getElementById('ov-fill-bar').style.display =
+      groups.some(g => !Object.keys(g.mapped || {}).length) ? '' : 'none';
 
     const s = d.last_sync || {};
     const snap = d.snapshot || {};
@@ -61,6 +63,7 @@
   document.getElementById('ov-sync').addEventListener('click', e => runAction(e.currentTarget, {action: 'sync'}, reload));
   document.getElementById('ov-rebuild').addEventListener('click', e => runAction(e.currentTarget, {action: 'rebuild'}, reload));
   document.getElementById('ov-names').addEventListener('click', e => runAction(e.currentTarget, {action: 'names'}, reload));
+  document.getElementById('ov-fill').addEventListener('click', e => runAction(e.currentTarget, {action: 'fill_groups'}, reload));
 
   TABS.overview = {load};
 })();

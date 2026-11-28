@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import re
 import time
 
@@ -158,6 +159,35 @@ async def main():
     ck.eq(status, 400, '解除禁言缺 openid')
     status, res = await call('POST', webui.ROUTE + '/action', {'action': 'nope'})
     ck.eq(status, 400, '未知动作')
+
+    print('[补全群映射]')
+    ranking = env.m('ranking')
+    IDMAP = env.m('store.idmap').IDMAP
+    ranking._INFO_INTERVAL = 0
+    GB1, GB2, GBX = 'GB1000000000000000000000000000001', 'GB2000000000000000000000000000002', 'GBX000000000000000000000000000009'
+    fw_b = os.path.join(env.sandbox, 'fw_B.db')
+    _env.make_framework_db(fw_b, users={}, groups={GBX: '闲聊群', GB2: '排位二群', GB1: '排位一群'}, members={})
+    env.bot_b.log_service = _env.FakeLogService(fw_b)
+    sender = env.bot_b.sender
+    sender.group_infos = {GB1: {'group_openid': GB1, 'union_group_openid': GA1},
+                          GB2: {'group_openid': GB2, 'union_group_openid': GA2},
+                          GBX: {'group_openid': GBX, 'union_group_openid': 'GAX000000000000000000000000000009'}}
+    ck.eq(sorted(ranking.unmapped(_env.APPID_B)), sorted([GA1, GA2]), '开始时排位群都未映射')
+    status, res = await call('POST', webui.ROUTE + '/action', {'action': 'fill_groups'})
+    ck.check(res.get('ok'), f'补全成功 {res}')
+    ck.eq((IDMAP.group_of(_env.APPID_B, GA1), IDMAP.group_of(_env.APPID_B, GA2)), (GB1, GB2), '从群资料学到群映射')
+    ck.check(set(sender.info_queries[:2]) == {GB1, GB2} and GBX not in sender.info_queries,
+             f'与排位群同名的群先查，全部对上后停止 {sender.info_queries}')
+    n_queries = len(sender.info_queries)
+    status, res = await call('POST', webui.ROUTE + '/action', {'action': 'fill_groups'})
+    ck.check(res.get('ok') and len(sender.info_queries) == n_queries, '已全部映射时不再调用接口')
+    GA3, GB3 = 'GA3000000000000000000000000000003', 'GB3000000000000000000000000000003'
+    config.save({'ranking_groups': [GA1, GA2, GA3]})
+    _env.make_framework_db(os.path.join(env.sandbox, 'fw_B2.db'), users={}, groups={GB3: '排位三群'}, members={})
+    env.bot_b.log_service = _env.FakeLogService(os.path.join(env.sandbox, 'fw_B2.db'))
+    sender.group_infos[GB3] = {'group_openid': GB3, 'group_name': '排位三群'}
+    status, res = await call('POST', webui.ROUTE + '/action', {'action': 'fill_groups'})
+    ck.check(not res.get('ok') and '没有跨应用群 OpenID' in res.get('msg', ''), f'响应不带跨应用群 OpenID 时停下并说明 {res}')
 
     await lifecycle.stop()
     ck.eq(web_pages.match_route('GET', webui.ROUTE + '/overview'), None, '卸载时注销路由')
