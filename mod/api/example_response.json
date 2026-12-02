@@ -3,6 +3,7 @@
   "start_time": "2026-11-01 00:00:00",
   "start_ts": 1793462400,
   "games": ["LIE", "示例游戏"],
+  "weekly_games": ["LIE"],
   "players": {
     "0A1B2C3D4E5F60718293A4B5C6D7E8F9": "玩家甲",
     "1B2C3D4E5F60718293A4B5C6D7E8F90A": "玩家乙",

@@ -72,8 +72,8 @@ async def main():
             body1 = await r.read()
             ck.eq(r.status, 200, 'GET / 状态码')
             ck.eq(r.headers.get('Access-Control-Allow-Origin'), '*', '允许跨域')
-        ck.eq(sorted(data), sorted(['updated_at', 'start_time', 'start_ts', 'games', 'players', 'groups', 'count', 'matches']), '一个接口返回全部数据')
-        ck.eq((data['games'], data['start_time'], data['start_ts']), (_env.TEST_GAMES, None, None), '比赛游戏；未设置开始时间时为 null')
+        ck.eq(sorted(data), sorted(['updated_at', 'start_time', 'start_ts', 'games', 'weekly_games', 'players', 'groups', 'count', 'matches']), '一个接口返回全部数据')
+        ck.eq((data['games'], data['weekly_games'], data['start_time'], data['start_ts']), (_env.TEST_GAMES, [], None, None), '比赛游戏；未设置本周游戏 / 开始时间时为空')
         ck.eq(data['groups'], {GA1: '排位一群', GA2: '排位二群'}, '群名表')
         ck.eq(data['players'].get(P[1]), '玩家一', '玩家昵称')
         ck.eq(data['players'].get(P[3]), '', '查不到昵称时给空串')
@@ -124,7 +124,7 @@ async def main():
     status, cf = await call('GET', webui.ROUTE + '/config')
     ck.eq(cf['group_labels'], {GA1: '排位一群', GA2: '排位二群'}, '配置页排位群带群名备注')
     ck.check(any(b['appid'] == _env.APPID_A for b in cf['bots']), '配置页列出框架机器人')
-    ck.check({'game': '游戏丁', 'count': 1, 'configured': False} in cf['seen_games'], f'配置页列出排位群玩过的游戏 {cf["seen_games"]}')
+    ck.check({'game': '游戏丁', 'count': 1, 'configured': False, 'weekly': False} in cf['seen_games'], f'配置页列出排位群玩过的游戏 {cf["seen_games"]}')
 
     print('[面板保存配置]')
     status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 0}})
@@ -132,7 +132,7 @@ async def main():
     new_port = _env.free_port()
     start = datetime.fromtimestamp(now - 15).strftime('%Y-%m-%d %H:%M:%S')
     t1 = time.time()
-    status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 3, 'api_port': new_port, 'ranked_start': start}})
+    status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 3, 'api_port': new_port, 'ranked_start': start, 'weekly_games': '游戏甲'}})
     ck.check(res['ok'] and config.get()['period_limit'] == 3, '保存生效')
     for _ in range(100):
         await asyncio.sleep(0.05)
@@ -144,6 +144,7 @@ async def main():
             data = await r.json()
         ck.eq((data['start_time'], data['start_ts']), (start, int(datetime.strptime(start, '%Y-%m-%d %H:%M:%S').timestamp())), '返回开始时间')
         ck.eq([m['match_id'] for m in data['matches']], [3], '设了开始时间后只返回此后结束的对局')
+        ck.eq((data['weekly_games'], data['matches'][0]['game']), (['游戏甲'], '游戏乙'), '返回本周游戏；非本周游戏的对局照常返回')
         try:
             async with s.get(base + '/', timeout=aiohttp.ClientTimeout(total=2)) as r:
                 ck.check(False, '旧端口应已关闭')

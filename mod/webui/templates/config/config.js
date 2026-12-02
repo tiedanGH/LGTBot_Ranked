@@ -6,7 +6,7 @@
   const LAYOUT = [
     ['lgtbot_appid', 'listen_bot_openid'],
     ['lgtbot_db_path'],
-    ['ranking_games', 'ranking_groups'],
+    ['ranking_games', 'weekly_games', 'ranking_groups'],
     ['ranked_start', 'period_limit', 'refresh_hours'],
     ['mute_enabled', 'notice_enabled'],
     ['api_enabled', 'api_host', 'api_port'],
@@ -102,7 +102,9 @@
       ? '<tr><th>游戏</th><th class="num">排位群对局</th><th></th></tr>'
         + games.map(g => `<tr><td>${esc(g.game)}</td><td class="num">${fmtNum(g.count)}</td><td class="nowrap">${g.configured
             ? '<span class="badge ok">已是比赛游戏</span>'
-            : `<button type="button" class="btn small" data-addgame="${esc(g.game)}">加入比赛游戏</button>`}</td></tr>`).join('')
+            : `<button type="button" class="btn small" data-addgame="${esc(g.game)}">加入比赛游戏</button>`} ${g.weekly
+            ? '<span class="badge accent">本周游戏</span>'
+            : `<button type="button" class="btn small" data-addgame="${esc(g.game)}" data-weekly="1">加入本周游戏</button>`}</td></tr>`).join('')
       : '<tr><td class="empty">排位群里还没有对局记录</td></tr>';
   }
 
@@ -170,14 +172,24 @@
     }
     const addGame = e.target.closest('[data-addgame]');
     if (addGame) {
-      const ta = document.getElementById('cf-ranking_games');
+      const name = addGame.dataset.addgame;
       const key = s => s.split('#')[0].trim().toLowerCase();
-      const lines = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
-      if (!lines.some(l => key(l) === key(addGame.dataset.addgame))) {
-        lines.push(addGame.dataset.addgame);
-        ta.value = lines.join('\n');
+      const append = id => {
+        const ta = document.getElementById(id);
+        const lines = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
+        if (lines.some(l => key(l) === key(name))) return false;
+        ta.value = lines.concat(name).join('\n');
+        return true;
+      };
+      if (addGame.dataset.weekly) {
+        append('cf-weekly_games');
+        // 本周游戏也得是比赛游戏才计入排位赛,顺手补进比赛游戏
+        const alsoRanked = append('cf-ranking_games');
+        document.getElementById('cf-state').textContent = alsoRanked ? '已加入本周游戏（同时加入比赛游戏），记得保存' : '已加入本周游戏，记得保存';
+      } else {
+        append('cf-ranking_games');
+        document.getElementById('cf-state').textContent = '已加入比赛游戏，记得保存';
       }
-      document.getElementById('cf-state').textContent = '已加入比赛游戏，记得保存';
     }
   });
 

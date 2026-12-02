@@ -59,6 +59,14 @@ def data() -> dict:
 
     games = cfg['ranking_games']
     checks.append(_check('ok' if games else 'err', '比赛游戏', f'{len(games)} 个：{"、".join(games)}' if games else '未设置比赛游戏，排位群的对局全部不计入排位赛，也不消耗额度'))
+    weekly = cfg['weekly_games']
+    stray = [g for g in weekly if config.game_key(g) not in config.game_keys(cfg)]
+    if not weekly:
+        checks.append(_check('ok', '本周游戏', '未设置，所有比赛游戏都消耗额度'))
+    elif stray:
+        checks.append(_check('warn', '本周游戏', f'{len(weekly)} 个：{"、".join(weekly)}；其中 {"、".join(stray)} 不在比赛游戏清单里，不会计入排位赛'))
+    else:
+        checks.append(_check('ok', '本周游戏', f'{len(weekly)} 个：{"、".join(weekly)}；其他比赛游戏不消耗额度，API 照常返回'))
     start = cfg['ranked_start']
     checks.append(_check('ok', '排位赛开始时间', f'{start} 起，之前结束的对局不计入' if start else '未设置，统计排位群全部对局'))
 

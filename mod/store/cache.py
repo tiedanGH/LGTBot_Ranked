@@ -243,10 +243,11 @@ def iter_since(cache: Cache, start_ts: float):
             yield m
 
 
-def counts_between(cache: Cache, start_ts: float, end_ts: float) -> Counter:
+def counts_between(cache: Cache, start_ts: float, end_ts: float, keep=None) -> Counter:
+    """时间段内每位玩家的排位局数;``keep(match)`` 可再筛一道(额度只算本周游戏)。"""
     out = Counter()
     for m in iter_since(cache, start_ts):
-        if m.ts < end_ts:
+        if m.ts < end_ts and (keep is None or keep(m)):
             for p in m.players:
                 out[p.uid] += 1
     return out

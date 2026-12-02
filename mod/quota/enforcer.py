@@ -7,6 +7,9 @@
      每次都按当下重新计算到期时刻。
   3. 面板手动「检查本时段」与「解除禁言」。
 
+额度只算排位对局里的本周游戏(``quota_filter``;没设本周游戏时所有排位对局都算)。本周游戏按当前配置
+即时生效,不进缓存;非本周游戏的对局照常计入排位统计与 API,只是不消耗额度。
+
 禁言用官方 ``POST /v2/groups/{group_openid}/restrict_chat_setting``(op=add,mute_expire_at 为
 RFC3339 绝对时刻,单次最长 30 天,只能禁言普通成员,机器人须是群管理员)。框架的这个接口失败时
 只返回结果不上报,这里把失败写进框架报错记录,对局群的提示里也如实写出谁没禁上、原因是什么。
@@ -54,12 +57,20 @@ def mention(appid: str, uid: str) -> str:
     return f'<@{member}>' if member else display_name(uid)
 
 
+def quota_filter(cfg: dict):
+    """判断一局排位是否消耗额度的函数:设了本周游戏时只有本周游戏消耗,没设时排位对局都消耗。"""
+    weekly = config.weekly_keys(cfg)
+    if not weekly:
+        return lambda m: True
+    return lambda m: config.game_key(m.game) in weekly
+
+
 def quota_of(uid: str, cfg: dict | None = None, now_ts: float | None = None) -> dict:
     cfg = cfg or config.get()
     p = period_mod.current(cfg, now_ts)
     c = cache_mod.current()
-    count = sum(1 for m in cache_mod.iter_since(c, p.start_ts)
-                if m.ts < p.end_ts and any(x.uid == uid for x in m.players))
+    keep = quota_filter(cfg)
+    count = sum(1 for m in cache_mod.iter_since(c, p.start_ts) if m.ts < p.end_ts and keep(m) and any(x.uid == uid for x in m.players))
     limit = int(cfg['period_limit'])
     return {'count': count, 'limit': limit, 'remaining': max(0, limit - count),
             'capped': count >= limit, 'period': p}
@@ -216,16 +227,17 @@ async def _send_group(bot, b_gid: str, content: str, *, msg_id: str = '') -> Non
 # ──────── 触发点 1:游戏结束 ───────────────────────────────────────────────
 
 async def process_new_matches(new_matches: list, targets: dict, appid: str, *, source: str = 'gameover') -> dict:
-    """对本次同步新增的排位对局做额度检查。``targets``: {match_id: 游戏结束消息(用于回复)}。"""
+    """对本次同步新增的排位对局做额度检查(只看消耗额度的)。``targets``: {match_id: 游戏结束消息(用于回复)}。"""
     cfg = config.get()
     p = period_mod.current(cfg)
     RECORDS.ensure_period(p.key)
-    in_period = sorted((m for m in new_matches if p.start_ts <= m.ts < p.end_ts), key=lambda m: m.id)
+    keep = quota_filter(cfg)
+    in_period = sorted((m for m in new_matches if p.start_ts <= m.ts < p.end_ts and keep(m)), key=lambda m: m.id)
     summary = {'checked': len(in_period), 'capped': 0}
     if not in_period:
         return summary
     limit = int(cfg['period_limit'])
-    totals = cache_mod.counts_between(cache_mod.current(), p.start_ts, p.end_ts)
+    totals = cache_mod.counts_between(cache_mod.current(), p.start_ts, p.end_ts, keep)
     added = Counter(x.uid for m in in_period for x in m.players)
     running = {uid: totals.get(uid, 0) - n for uid, n in added.items()}
     newly: dict[int, list[str]] = {}
@@ -329,7 +341,7 @@ async def enforce_period(appid: str = '') -> dict:
     if bot is None:
         return {'ok': False, 'msg': '找不到本插件机器人，无法禁言'}
     limit = int(cfg['period_limit'])
-    counts = cache_mod.counts_between(cache_mod.current(), p.start_ts, p.end_ts)
+    counts = cache_mod.counts_between(cache_mod.current(), p.start_ts, p.end_ts, quota_filter(cfg))
     capped = [u for u, n in counts.items() if n >= limit]
     done = 0
     for uid in capped:

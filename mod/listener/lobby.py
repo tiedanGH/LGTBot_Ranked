@@ -1,4 +1,4 @@
-"""LGTBot 房间消息里的「游戏名称 / 倍率」:排位群开了不计入排位赛的游戏时回复一句提醒。
+"""LGTBot 房间消息里的「游戏名称 / 倍率」:排位群开了不计入排位赛或不消耗额度的游戏时回复一句提醒。
 
 引擎 ``bot_core/match/match_phase_base.cc::BriefInfo`` 在建房、加入 / 退出、改设置的回复末尾附带::
 
@@ -9,8 +9,10 @@
 
 建房那条以「现在玩家可以在群里通过「#加入」报名比赛」开头(``match_manager.cc::StartGame``)。
 
-两种情况提醒:游戏不在比赛游戏清单里;倍率为 0(引擎不写库,也就不计入排位赛)。加入 / 退出的回复
-每次都带这一段,所以同一个房间只在判定变化时提醒一次;新建房间或游戏结束后重新计算。
+三种情况提醒,按顺序判定:游戏不在比赛游戏清单里(红叉);倍率为 0(引擎不写库,也就不计入排位赛);
+不是本周游戏(不消耗额度;对玩家说「不会计入排位赛」指 API 调用方的排位统计不计入,本插件 API 照常返回这局)。
+前后两种都列出本周游戏,没设本周游戏时列比赛游戏。
+加入 / 退出的回复每次都带这一段,所以同一个房间只在判定变化时提醒一次;新建房间或游戏结束后重新计算。
 """
 
 from __future__ import annotations
@@ -44,13 +46,23 @@ def parse(text: str) -> Room | None:
     return Room(game, int(m.group(2)), NEW_ROOM_MARK in text) if game else None
 
 
+def _listing(cfg: dict) -> str:
+    """提醒里列出的游戏:设了本周游戏列本周游戏,没设时列比赛游戏。"""
+    if cfg['weekly_games']:
+        return '本周游戏：' + ' '.join(cfg['weekly_games'])
+    return '比赛游戏列表：' + (' '.join(cfg['ranking_games']) or '未设置')
+
+
 def check(room: Room, cfg: dict) -> tuple[str, str]:
-    """返回 (情况, 提醒文本);情况为空表示这个房间的对局会计入排位赛。"""
-    if config.game_key(room.game) not in config.game_keys(cfg):
-        games = ' '.join(cfg['ranking_games']) or '未设置'
-        return 'unlisted', f'⚠️ 此游戏不在排位赛比赛游戏清单，不计入排位赛也不消耗额度，比赛游戏列表：{games}'
+    """返回 (情况, 提醒文本);情况为空表示这个房间的对局计入排位赛并消耗额度。"""
+    key = config.game_key(room.game)
+    if key not in config.game_keys(cfg):
+        return 'unlisted', f'❌ 此游戏不在排位赛比赛游戏清单，不会计入排位赛。{_listing(cfg)}'
     if room.multiple == 0:
         return 'zero', '⚠️ 无倍率游戏不会被计入排位赛，也不会消耗比赛额度。'
+    weekly = config.weekly_keys(cfg)
+    if weekly and key not in weekly:
+        return 'offweek', f'⚠️ 此游戏不是本周游戏，不会计入排位赛。{_listing(cfg)}'
     return '', ''
 
 

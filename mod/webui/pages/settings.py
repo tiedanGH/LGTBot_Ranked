@@ -62,8 +62,8 @@ def data() -> dict:
     for g in seen_groups:
         if g['union'] and g['name']:
             labels.setdefault(g['union'], g['name'])
-    keys = config.game_keys(cfg)
-    seen_games = [{'game': g, 'count': n, 'configured': config.game_key(g) in keys} for g, n in cache_mod.current().seen_games.most_common(100)]
+    keys, weekly = config.game_keys(cfg), config.weekly_keys(cfg)
+    seen_games = [{'game': g, 'count': n, 'configured': config.game_key(g) in keys, 'weekly': config.game_key(g) in weekly} for g, n in cache_mod.current().seen_games.most_common(100)]
     db_path = paths.resolve(cfg['lgtbot_db_path'])
     return {
         'group_labels': {gid: labels[gid] for gid in cfg['ranking_groups'] if labels.get(gid)},

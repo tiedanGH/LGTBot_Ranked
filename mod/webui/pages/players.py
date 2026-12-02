@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from ... import config, ranking
+from ...quota import enforcer
 from ...quota import period as period_mod
 from ...quota.records import RECORDS, STATUS_TEXT
 from ...store import cache as cache_mod
@@ -20,7 +21,7 @@ def data() -> dict:
     p = period_mod.current(cfg)
     RECORDS.ensure_period(p.key)
     day_start, day_end = period_mod.day_range()
-    in_period = cache_mod.counts_between(c, p.start_ts, p.end_ts)
+    in_period = cache_mod.counts_between(c, p.start_ts, p.end_ts, enforcer.quota_filter(cfg))   # 额度用量:只算本周游戏
     today = cache_mod.counts_between(c, day_start, day_end)
     limit = int(cfg['period_limit'])
     uids = set(c.players)

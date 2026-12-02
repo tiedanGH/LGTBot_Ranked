@@ -34,8 +34,8 @@ FIELDS: tuple[Field, ...] = (
     Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径'),
     Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid', 'LGTBot 机器人在【本插件机器人】视角下的 openid'),
     Field('ranking_games', [], 'games', '比赛游戏', '每行一个游戏名称，只有清单里的游戏计入排位赛；不填则所有对局都不计入'),
-    Field('ranking_groups', [], 'lines', '排位群',
-          '每行一个群 openid，填 LGTBot 机器人视角的 id（即本插件机器人收到的 union_group_openid），行内 # 之后可写备注'),
+    Field('weekly_games', [], 'games', '本周游戏', '每行一个游戏名称，只有本周游戏消耗额度；不填则所有比赛游戏都消耗额度'),
+    Field('ranking_groups', [], 'lines', '排位群', 'LGTBot 机器人视角的 id（union_group_openid），行内 # 之后可写备注'),
     Field('ranked_start', '', 'datetime', '排位赛开始时间', '留空统计全部对局；填写后只统计此后结束的对局，如 2026-12-01 或 2026-12-01 20:00'),
     Field('period_limit', 5, 'int', '单时段对局上限',
           '每个刷新时段内，玩家在全部排位群合计可打的排位局数', 1, 1000),
@@ -79,6 +79,11 @@ def game_key(name) -> str:
 
 def game_keys(cfg: dict | None = None) -> frozenset:
     return frozenset(game_key(g) for g in (cfg or get())['ranking_games'])
+
+
+def weekly_keys(cfg: dict | None = None) -> frozenset:
+    """本周游戏的比较口径;为空表示没设本周游戏(所有比赛游戏都消耗额度)。"""
+    return frozenset(game_key(g) for g in (cfg or get())['weekly_games'])
 
 
 def parse_start(text) -> datetime | None:

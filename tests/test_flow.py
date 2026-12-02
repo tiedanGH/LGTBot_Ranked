@@ -204,7 +204,7 @@ async def main():
     await asyncio.sleep(0.1)
     warns = sender.sent[n_sent:]
     ck.eq([(w['group'], w['msg_id']) for w in warns], [(GB1, 'MSG-R1'), (GB1, 'MSG-R3'), (GB1, 'MSG-R5')], '只在开局与倍率变成 0 时提醒，回复到 LGTBot 的消息')
-    ck.check(warns and '不在排位赛比赛游戏清单' in warns[0]['content'] and warns[0]['content'].endswith('比赛游戏列表：游戏甲 游戏乙'), f'清单外提醒 {warns[:1]}')
+    ck.check(warns and warns[0]['content'].startswith('❌ 此游戏不在排位赛比赛游戏清单') and warns[0]['content'].endswith('比赛游戏列表：游戏甲 游戏乙'), f'清单外红叉提醒，没设本周游戏时列比赛游戏 {warns[:1]}')
     ck.check(len(warns) > 1 and '无倍率游戏不会被计入排位赛' in warns[1]['content'], '倍率 0 提醒')
     ck.eq(STATS.get('game_warnings'), 3, '开局提醒计数')
 
@@ -247,6 +247,24 @@ async def main():
     ck.check('还没有排位对局记录' in commands.render_profile(PA[1]), '玩家指令同样只算开始时间之后的对局')
     await reconfigure(ranked_start='')
     ck.eq(enforcer.quota_of(PA[1])['count'], 5, '清空开始时间后恢复统计')
+
+    print('[本周游戏]')
+    config.save({'weekly_games': ['游戏乙']})
+    ck.eq((enforcer.quota_of(PA[1])['count'], enforcer.quota_of(PA[2])['count']), (0, 1), '只有本周游戏消耗额度')
+    profile = commands.render_profile(PA[1])
+    ck.check('排位对局：共 5 局' in profile and '本时段：0 / 5 局' in profile, f'非本周游戏照常计入排位统计，但不占本时段额度 {profile!r}')
+    ck.check(any(m.game == '游戏甲' for m in cache_mod.current().ranked), '非本周游戏的对局仍是排位对局（API 照常返回）')
+    res = await enforcer.enforce_period()
+    ck.check(res['ok'] and '达上限 0 人' in res['msg'], f'补禁只看本周游戏的局数 {res}')
+    n_sent = len(sender.sent)
+    for text, msg_id in ((_env.room_text('游戏甲'), 'MSG-W1'), (_env.room_text('游戏丁'), 'MSG-W2'), (_env.room_text('游戏乙'), 'MSG-W3')):
+        await feed(room_event(text, msg_id))
+    await asyncio.sleep(0.1)
+    warns = sender.sent[n_sent:]
+    ck.eq([w['msg_id'] for w in warns], ['MSG-W1', 'MSG-W2'], '非本周游戏与非排位赛游戏分别提醒，本周游戏不提醒')
+    ck.check(len(warns) == 2 and warns[0]['content'].startswith('⚠️ 此游戏不是本周游戏') and warns[0]['content'].endswith('本周游戏：游戏乙'), f'非本周游戏警告并列出本周游戏 {warns[:1]}')
+    ck.check(len(warns) == 2 and warns[1]['content'].startswith('❌') and warns[1]['content'].endswith('本周游戏：游戏乙'), f'非排位赛游戏红叉提醒并列出本周游戏 {warns[1:]}')
+    config.save({'weekly_games': []})
 
     print('[禁言失败如实提示]')
     ok, errors, _ = config.save({'period_limit': 1})
