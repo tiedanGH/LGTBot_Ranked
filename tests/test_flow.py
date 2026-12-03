@@ -178,12 +178,17 @@ async def main():
     ck.check('排位对局：共 5 局' in reply and '额度已用完' in reply and '一位次数：5 次，一位率 100.0%' in reply,
              f'个人数据 {reply!r}')
     ck.check(f'<@{PB[1]}>' in reply, '群里回复 @ 本人')
+    lines = reply.split('\n')
+    i = next((k for k, ln in enumerate(lines) if ln.startswith('本时段：')), -1)
+    ck.check(0 <= i < len(lines) - 1 and '刷新' not in lines[i] and lines[i + 1].startswith('下次刷新：'), f'下次刷新时间单独一行，放在本时段后面 {lines}')
+    ck.check('全部对局' not in commands.render_profile(PA[2]), '只显示排位总局数，不显示含非排位群的全部对局')
     cmd2 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id='NOBODY', union='', content='/排位')
     await commands.my_rank(cmd2, None)
     ck.check('未能识别你的身份' in sender.replies[-1]['content'], '没有 union 也没映射时说明原因')
     cmd3 = _env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[4], union=PA[4], content='/排位')
     await commands.my_rank(cmd3, None)
     ck.check('还没有排位对局记录' in sender.replies[-1]['content'], '没打过排位的玩家')
+    ck.check(sender.replies[-1]['content'].split('\n')[-1].startswith('下次刷新：'), '没打过排位时也单独一行写下次刷新')
 
     print('[开局提醒]')
 

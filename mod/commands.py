@@ -37,25 +37,22 @@ def render_profile(uid: str, *, mention: str = '') -> str:
     agg = c.players.get(uid)
     q = enforcer.quota_of(uid, cfg)
     day_start, day_end = period_mod.day_range()
-    today = sum(1 for m in cache_mod.iter_since(c, day_start)
-                if m.ts < day_end and any(x.uid == uid for x in m.players))
-    until = period_mod.fmt_clock(q['period'].end)
+    today = sum(1 for m in cache_mod.iter_since(c, day_start) if m.ts < day_end and any(x.uid == uid for x in m.players))
+    refresh = f'下次刷新：{period_mod.fmt_clock(q["period"].end)}'
     title = f'📊 **排位数据**{" · " + mention if mention else ""}'
     if agg is None or not agg.total:
-        lines = [title, '', '还没有排位对局记录。',
-                 f'本时段额度：{q["remaining"]} / {q["limit"]} 局（{until} 刷新）']
-        return '\n'.join(lines)
-    overall = c.overall.get(uid, agg.total)
+        return '\n'.join([title, '', '还没有排位对局记录。', f'本时段额度：{q["remaining"]} / {q["limit"]} 局', refresh])
     rate = agg.firsts * 100.0 / agg.total
     if q['capped']:
-        quota_line = f'本时段：{q["count"]} / {q["limit"]} 局，额度已用完（{until} 刷新）'
+        quota_line = f'本时段：{q["count"]} / {q["limit"]} 局，额度已用完'
     else:
-        quota_line = f'本时段：{q["count"]} / {q["limit"]} 局，剩余 {q["remaining"]} 局（{until} 刷新）'
+        quota_line = f'本时段：{q["count"]} / {q["limit"]} 局，剩余 {q["remaining"]} 局'
     lines = [
         title, '',
-        f'排位对局：共 {agg.total} 局' + (f'（全部对局 {overall} 局）' if overall != agg.total else ''),
+        f'排位对局：共 {agg.total} 局',
         f'今日对局：{today} 局',
         quota_line,
+        refresh,
         f'一位次数：{agg.firsts} 次，一位率 {rate:.1f}%',
     ]
     return '\n'.join(lines)
