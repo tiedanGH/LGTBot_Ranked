@@ -66,16 +66,23 @@ def render_profile(uid: str, *, mention: str = '') -> str:
     return '\n'.join(lines)
 
 
+def site_buttons(cfg: dict | None = None) -> list | None:
+    """回复下方的「🏆 排位赛数据查询」按钮,跳转到配置的排位赛官网(框架按钮的 link 即跳转链接);没配网址时不附。"""
+    url = (cfg or config.get())['site_url']
+    return [[{'text': '🏆 排位赛数据查询', 'link': url}]] if url else None
+
+
 # 框架先按原文匹配，不中再去掉或补上开头的 / 重试一次，所以只写「排位」，「/排位」同样触发
 @handler(r'^排位$', name='排位', desc='查看自己的排位总对局、今日对局、本时段剩余额度与一位率')
 async def my_rank(event, match):
     STATS.incr('commands')
+    buttons = site_buttons()
     uid, local = _identity(event)
     if not uid:
-        await event.reply(season.ended_text() if not season.is_open() else '未能识别你的身份：本机器人需要开通 union_openid 权限才能对应 LGTBot 的对局记录。')
+        await event.reply(season.ended_text() if not season.is_open() else '未能识别你的身份：本机器人需要开通 union_openid 权限才能对应 LGTBot 的对局记录。', buttons)
         return
     mention = f'<@{local}>' if event.is_group and local else ''
-    await event.reply(render_profile(uid, mention=mention))
+    await event.reply(render_profile(uid, mention=mention), buttons)
 
 
 @handler(r'', name='排位入群检查', event_types=['GROUP_MEMBER_ADD'], group_only=True,

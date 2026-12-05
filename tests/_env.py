@@ -156,7 +156,7 @@ class FakeSender:
 
     async def reply(self, event, content=None, *a, **kw):
         self.replies.append({'event_type': event.event_type, 'group': event.group_id, 'content': content,
-                             'event_id': event.event_id, 'msg_id': event.message_id})
+                             'event_id': event.event_id, 'msg_id': event.message_id, 'buttons': kw.get('buttons', a[0] if a else None)})
         return {}
 
 

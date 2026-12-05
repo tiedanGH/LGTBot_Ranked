@@ -68,6 +68,10 @@ ck.eq((config.get()['ranked_start'], config.start_ts(), config.get()['ranking_ga
 ck.eq(config.save({'weekly_games': 'LIE\nlie  # 本周\n数字蜂巢'})[2]['weekly_games'], ['LIE', '数字蜂巢'], '本周游戏同样去备注去重')
 ck.check('weekly_games:\n  - "LIE"' in config.render(config.get()), '本周游戏按列表写盘')
 config.save({'weekly_games': ''})
+ok, errors, _ = config.save({'site_url': 'tiedan.site/pages/match/'})
+ck.check(not ok and 'site_url' in errors, '官网网址要带 http(s)://')
+ck.eq(config.save({'site_url': ''})[2]['site_url'], '', '官网可以留空')
+config.save({'site_url': config.FIELD_MAP['site_url'].default})
 
 print('[period]')
 sh = {'refresh_hours': [6, 18]}

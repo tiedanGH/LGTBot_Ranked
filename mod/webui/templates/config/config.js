@@ -4,7 +4,7 @@
 
   /* 大屏按行分组排列，窄屏由 CSS 拆回一项一行；这里没列出的字段各占一行 */
   const LAYOUT = [
-    ['ranked_enabled'],
+    ['ranked_enabled', 'site_url'],
     ['lgtbot_appid', 'listen_bot_openid'],
     ['lgtbot_db_path'],
     ['ranking_games', 'weekly_games', 'ranking_groups'],

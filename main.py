@@ -17,7 +17,7 @@ __plugin_meta__ = {
     'name': 'LGTBot 排位赛',
     'author': '铁蛋',
     'description': 'LGTBot 排位赛管理：监听游戏结束缓存排位数据，按时段限制对局并自动禁言，提供玩家指令、Web 面板与查询 API',
-    'version': '1.0.9',
+    'version': '1.0.10',
     'github': 'https://github.com/tiedanGH/LGTBot_Ranked',
 }
 

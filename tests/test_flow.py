@@ -180,6 +180,9 @@ async def main():
     ck.check('排位对局：共 5 局' in reply and '额度已用完' in reply and '一位次数：5 次，一位率 100.0%' in reply,
              f'个人数据 {reply!r}')
     ck.check(f'<@{PB[1]}>' in reply, '群里回复 @ 本人')
+    site = config.get()['site_url']
+    ck.eq(site, 'https://tiedan.site/pages/match/2026/lgtbot-s0/', '官网默认指向本赛季页面')
+    ck.eq(sender.replies[-1]['buttons'], [[{'text': '🏆 排位赛数据查询', 'link': site}]], '回复下方附排位赛数据查询按钮，跳转官网')
     lines = reply.split('\n')
     i = next((k for k, ln in enumerate(lines) if ln.startswith('本时段：')), -1)
     ck.check(0 <= i < len(lines) - 1 and '刷新' not in lines[i] and lines[i + 1].startswith('下次刷新：'), f'下次刷新时间单独一行，放在本时段后面 {lines}')
@@ -191,6 +194,10 @@ async def main():
     await commands.my_rank(cmd3, None)
     ck.check('还没有排位对局记录' in sender.replies[-1]['content'], '没打过排位的玩家')
     ck.check(sender.replies[-1]['content'].split('\n')[-1].startswith('下次刷新：'), '没打过排位时也单独一行写下次刷新')
+    config.save({'site_url': ''})
+    await commands.my_rank(cmd3, None)
+    ck.eq(sender.replies[-1]['buttons'], None, '官网留空时不附按钮')
+    config.save({'site_url': site})
 
     print('[开局提醒]')
 
