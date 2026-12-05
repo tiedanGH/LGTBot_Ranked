@@ -1,4 +1,4 @@
-"""「统计」标签:对局总量、各排位群 / 各游戏分布、近 14 天每日对局、API 调用与运行计数、最近对局。"""
+"""「统计」标签:对局总量、各排位群 / 各游戏分布、近 30 天每日对局、API 调用与运行计数、最近对局。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from ...store import names as names_mod
 from ...store.stats import STATS
 from .common import iso, player_info
 
-_DAYS = 14
+_DAYS = 30
 _RECENT = 30
 
 

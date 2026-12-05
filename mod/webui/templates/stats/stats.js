@@ -20,9 +20,14 @@
              + `<div class="hint">${esc(x[2])}</div></div>`).join('');
 
     const max = Math.max(1, ...d.daily.map(x => x.count));
-    document.getElementById('st-daily').innerHTML = d.daily.map(x =>
+    const last = d.daily.length - 1;
+    const daily = document.getElementById('st-daily');
+    /* 天数多时柱子窄:日期从今天往回每 5 天标一个,其余只隐藏不删,保持各列底部对齐 */
+    daily.classList.toggle('dense', d.daily.length > 14);
+    daily.innerHTML = d.daily.map((x, i) =>
       `<div class="col" title="${esc(x.date)}：${x.count} 局"><span class="n">${x.count || ''}</span>`
-      + `<div class="bar" style="height:${Math.round(x.count * 100 / max)}%"></div><span class="d">${esc(x.date)}</span></div>`).join('');
+      + `<div class="bar" style="height:${Math.round(x.count * 100 / max)}%"></div>`
+      + `<span class="d${d.daily.length > 14 && (last - i) % 5 ? ' hide' : ''}">${esc(x.date)}</span></div>`).join('');
 
     document.getElementById('st-groups').innerHTML = d.groups.length
       ? '<tr><th>群</th><th class="num">累计</th><th class="num">今日</th><th class="num">本时段</th></tr>'

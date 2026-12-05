@@ -120,7 +120,7 @@ async def main():
     status, st = await call('GET', webui.ROUTE + '/stats')
     ck.eq(st['totals']['matches'], 2, '统计总对局')
     ck.check(st['api']['total'] >= 2, '统计里有 API 调用数')
-    ck.eq(len(st['daily']), 14, '近 14 天')
+    ck.eq(len(st['daily']), 30, '近 30 天')
     status, cf = await call('GET', webui.ROUTE + '/config')
     ck.eq(cf['group_labels'], {GA1: '排位一群', GA2: '排位二群'}, '配置页排位群带群名备注')
     ck.check(any(b['appid'] == _env.APPID_A for b in cf['bots']), '配置页列出框架机器人')
