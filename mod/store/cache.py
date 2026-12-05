@@ -13,8 +13,9 @@ lgtbot.db 只在 LGTBot 游戏结束时写入(``match_running.cc`` → ``RecordM
 名次按 game_score 从高到低做竞赛排名:同分同名次,下一名跳过并列人数(1 1 3 4 4)。
 
 ``matches`` 是排位群的全部对局(游戏结束消息配对要用);``ranked`` 是其中计入排位赛的:比赛游戏、
-排位赛开始时间之后结束、倍率不为 0。统计、额度、指令、面板、API 一律走 ``ranked``。比赛游戏与开始
-时间记在缓存里,配置一变就全量重建 —— 后来才加进清单的游戏,之前在排位群打的对局同样计入。
+排位赛开始时间之后结束、不在排位赛关闭的时段里、倍率不为 0。统计、额度、指令、面板、API 一律走
+``ranked``。比赛游戏、开始时间与关闭时段记在缓存里,一变就全量重建 —— 后来才加进清单的游戏,之前在
+排位群打的对局同样计入。
 """
 
 from __future__ import annotations
@@ -66,6 +67,7 @@ class Cache:
     games: tuple = ()                    # 比赛游戏(配置顺序)
     game_keys: frozenset = frozenset()   # 比赛游戏的比较口径(config.game_key)
     start_ts: float = 0.0                # 排位赛开始时刻,0 = 不限
+    closed: tuple = ()                   # 排位赛关闭的时段 ((起, 止), ...),期间结束的对局不计入
     matches: list = field(default_factory=list)      # 排位群全部对局,按 match_id 升序
     ranked: list = field(default_factory=list)       # 其中计入排位赛的,按 match_id 升序
     by_id: dict = field(default_factory=dict)
@@ -150,8 +152,8 @@ def _load_matches(conn: sqlite3.Connection, groups: frozenset, after_id: int) ->
 
 
 def is_ranked(cache: Cache, m: Match) -> bool:
-    """计入排位赛:比赛游戏、开始时间之后结束、倍率不为 0(倍率 0 的局引擎本就不写库,这里兜底)。"""
-    return m.multiple > 0 and m.ts >= cache.start_ts and game_key(m.game) in cache.game_keys
+    """计入排位赛:比赛游戏、开始时间之后结束、不在关闭时段里、倍率不为 0(倍率 0 的局引擎本就不写库,这里兜底)。"""
+    return m.multiple > 0 and m.ts >= cache.start_ts and game_key(m.game) in cache.game_keys and not any(a <= m.ts < b for a, b in cache.closed)
 
 
 def _apply(cache: Cache, matches: list[Match]) -> None:
@@ -180,12 +182,12 @@ def _head(conn: sqlite3.Connection) -> tuple[int, int]:
     return int(max_id), int(total)
 
 
-def load_full(path: str, groups: frozenset, games: tuple = (), start_ts: float = 0.0) -> Cache:
+def load_full(path: str, groups: frozenset, games: tuple = (), start_ts: float = 0.0, closed: tuple = ()) -> Cache:
     conn = _connect(path)
     try:
         max_id, total = _head(conn)
         cache = Cache(groups=frozenset(groups), games=tuple(games), game_keys=frozenset(game_key(g) for g in games),
-                      start_ts=float(start_ts or 0.0), max_id=max_id, total_rows=total, built_at=time.time())
+                      start_ts=float(start_ts or 0.0), closed=tuple(closed), max_id=max_id, total_rows=total, built_at=time.time())
         cache.overall = {str(u): int(n) for u, n in conn.execute(
             'SELECT user_id, COUNT(*) FROM user_with_match GROUP BY user_id')}
         _apply(cache, _load_matches(conn, cache.groups, 0))
@@ -205,11 +207,11 @@ def load_incremental(path: str, old: Cache) -> tuple[Cache, list[Match], bool]:
         kept = conn.execute('SELECT COUNT(*) FROM match WHERE match_id <= ?', (old.max_id,)).fetchone()[0]
         if max_id < old.max_id or kept != old.total_rows:
             conn.close()
-            return load_full(path, old.groups, old.games, old.start_ts), [], True
+            return load_full(path, old.groups, old.games, old.start_ts, old.closed), [], True
         if max_id == old.max_id:
             return old, [], False
         new_matches = _load_matches(conn, old.groups, old.max_id)
-        cache = Cache(groups=old.groups, games=old.games, game_keys=old.game_keys, start_ts=old.start_ts,
+        cache = Cache(groups=old.groups, games=old.games, game_keys=old.game_keys, start_ts=old.start_ts, closed=old.closed,
                       matches=list(old.matches), ranked=list(old.ranked), by_id=dict(old.by_id),
                       players={u: PlayerAgg(a.total, a.firsts, a.last_ts) for u, a in old.players.items()},
                       overall=dict(old.overall), group_counts=Counter(old.group_counts),

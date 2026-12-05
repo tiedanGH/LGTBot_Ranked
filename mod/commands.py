@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from core.plugin.decorators import handler
 
-from . import config, framework
+from . import config, framework, season
 from .quota import enforcer
 from .quota import period as period_mod
 from .store import cache as cache_mod
@@ -35,11 +35,19 @@ def render_profile(uid: str, *, mention: str = '') -> str:
     cfg = config.get()
     c = cache_mod.current()
     agg = c.players.get(uid)
+    title = f'📊 **排位数据**{" · " + mention if mention else ""}'
+    if not season.is_open(cfg):
+        # 排位赛已结束:只给结束时间与结束前的对局、一位数据(缓存停在关闭那一刻),不再显示额度
+        lines = [title, '', season.ended_text()]
+        if agg is None or not agg.total:
+            lines.append('没有排位对局记录。')
+        else:
+            lines += [f'排位对局：共 {agg.total} 局', f'一位次数：{agg.firsts} 次，一位率 {agg.firsts * 100.0 / agg.total:.1f}%']
+        return '\n'.join(lines)
     q = enforcer.quota_of(uid, cfg)
     day_start, day_end = period_mod.day_range()
     today = sum(1 for m in cache_mod.iter_since(c, day_start) if m.ts < day_end and any(x.uid == uid for x in m.players))
     refresh = f'下次刷新：{period_mod.fmt_clock(q["period"].end)}'
-    title = f'📊 **排位数据**{" · " + mention if mention else ""}'
     if agg is None or not agg.total:
         return '\n'.join([title, '', '还没有排位对局记录。', f'本时段额度：{q["remaining"]} / {q["limit"]} 局', refresh])
     rate = agg.firsts * 100.0 / agg.total
@@ -64,7 +72,7 @@ async def my_rank(event, match):
     STATS.incr('commands')
     uid, local = _identity(event)
     if not uid:
-        await event.reply('未能识别你的身份：本机器人需要开通 union_openid 权限才能对应 LGTBot 的对局记录。')
+        await event.reply(season.ended_text() if not season.is_open() else '未能识别你的身份：本机器人需要开通 union_openid 权限才能对应 LGTBot 的对局记录。')
         return
     mention = f'<@{local}>' if event.is_group and local else ''
     await event.reply(render_profile(uid, mention=mention))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 
-from ... import config, framework, paths, ranking, sync
+from ... import config, framework, paths, ranking, season, sync
 from ...quota import enforcer
 from ...quota import period as period_mod
 from ...store import cache as cache_mod
@@ -24,6 +24,8 @@ def data() -> dict:
     c = cache_mod.current()
     n = names_mod.current()
     checks = []
+    if not season.is_open(cfg):
+        checks.append(_check('warn', '排位赛', f'已关闭（{iso(RUNTIME.closed_since)} 起）：之后结束的对局不再记录，不禁言、不发提醒，/排位 回复排位赛已结束'))
 
     checks.append(_check('ok' if RUNTIME.hook_registered else 'err', '消息监听',
                          '已挂到框架 before_event 钩子，在「屏蔽其他机器人」过滤之前读取消息'

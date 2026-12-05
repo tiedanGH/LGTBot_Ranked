@@ -1,6 +1,7 @@
 """端到端:钩子监听 → 同步 → 配对学习映射 → 达上限禁言 → 合并提示 → 入群检查 → 玩家指令 → 重启续接。"""
 
 import asyncio
+import math
 import time
 from datetime import datetime, timedelta
 
@@ -293,6 +294,42 @@ async def main():
     ck.eq(RECORDS.capped[PA[1]]['groups'][GA1]['status'], 'unmuted', '解除后记录状态')
     res = await enforcer.enforce_period()
     ck.check(res['ok'], f'检查本时段并补禁 {res}')
+
+    print('[排位赛总开关]')
+    n_sent, n_mutes, n_go = len(sender.sent), len(sender.mutes), STATS.get('gameovers')
+    t_off = time.time()
+    last = await reconfigure(ranked_enabled=False)
+    ck.check(RUNTIME.closed_since is not None and abs(RUNTIME.closed_since - t_off) < 5 and last.get('full'), f'关闭时记下结束时刻并重建缓存 {last}')
+    ts5 = math.ceil(RUNTIME.closed_since)   # 结束时间按整秒写库:取关闭后的第一个整秒,保证落在关闭时段里
+    mid5, ordered5 = _env.insert_match(env.lgtbot_db, '游戏甲', GA1, [(PA[2], 9, 1, 1, 0.1), (PA[1], 1, -1, -1, -0.1)], ts=ts5)
+    await feed(gameover_event(ordered5, GB1, GA1, 'MSG-GO-OFF'))
+    await feed(room_event(_env.room_text('游戏丁'), 'MSG-R-OFF'))
+    await asyncio.sleep(0.3)
+    ck.eq((STATS.get('gameovers'), len(sender.sent)), (n_go, n_sent), '关闭后不处理游戏结束消息，也不发开局提醒')
+    await sync.SYNC.run('manual')
+    c = cache_mod.current()
+    ck.check(mid5 in c.by_id and mid5 not in {m.id for m in c.ranked}, '关闭后结束的对局不计入，手动同步也一样')
+    await commands.my_rank(_env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[1], union=PA[1], content='/排位'), None)
+    reply = sender.replies[-1]['content']
+    end = datetime.fromtimestamp(RUNTIME.closed_since).strftime('%Y-%m-%d %H:%M')
+    ck.check(f'排位赛已结束，结束时间：{end}' in reply and '排位对局：共 5 局' in reply and '一位次数：5 次，一位率 100.0%' in reply, f'排位指令回复排位赛已结束、结束时间与结束前的数据 {reply!r}')
+    ck.check(not any(k in reply for k in ('本时段', '今日对局', '下次刷新')), '结束后不再显示额度与今日对局')
+    await commands.my_rank(_env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=PB[9], union=PA[9], content='/排位'), None)
+    ck.check(sender.replies[-1]['content'].endswith(f'排位赛已结束，结束时间：{end}\n没有排位对局记录。'), f'没有记录的玩家也给结束时间 {sender.replies[-1]["content"]!r}')
+    res = await enforcer.enforce_period()
+    ck.check(not res['ok'] and '已关闭' in res['msg'], f'关闭后不补禁 {res}')
+    join_off = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:off', 'd': {'group_openid': GB2, 'member_openid': PB[1], 'union_openid': PA[1], 'timestamp': 1}}, sender=sender)
+    await commands.on_member_add(join_off, None)
+    ck.eq(len(sender.mutes), n_mutes, '关闭后入群不检查也不禁言')
+    ov = env.m('webui.pages.overview').data()
+    ck.check(ov['checks'][0]['title'] == '排位赛' and ov['checks'][0]['level'] == 'warn', '概览最上面提示排位赛已关闭')
+    await asyncio.sleep(max(0.0, ts5 + 0.05 - time.time()))
+    await reconfigure(ranked_enabled=True)
+    w = RUNTIME.closed_windows[-1] if RUNTIME.closed_windows else [0, 0]
+    ck.check(RUNTIME.closed_since is None and w[0] <= cache_mod.current().by_id[mid5].ts < w[1], f'重新开启时把关闭时段收起来 {RUNTIME.closed_windows}')
+    ck.check(mid5 not in {m.id for m in cache_mod.current().ranked}, '关闭期间的对局重新开启后也不补算')
+    ck.eq((len(sender.sent), len(sender.mutes)), (n_sent, n_mutes), '重新开启不会因为关闭期间的对局补禁或提醒')
+    await asyncio.sleep(max(0.0, math.ceil(w[1]) - time.time() + 0.01))   # 后面的对局按整秒写库,跨过重新开启那一秒再继续
 
     print('[重启续接]')
     await lifecycle.stop()

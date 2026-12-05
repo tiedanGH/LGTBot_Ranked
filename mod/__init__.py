@@ -5,6 +5,7 @@
     jsonstore   JSON 原子读写
     framework   主框架访问门面(Application / BotInstance / 绑定 / 日志 / 错误上报)
     config      data/config.yaml 读写与校验
+    season      排位赛总开关:关闭时段记录(缓存按它过滤)
     lifecycle   启停编排(钩子、面板、API 服务、后台任务、首次同步)
     sync        同步编排:复制 lgtbot.db → 刷新缓存 → 昵称 → 配对学习映射 → 额度检查
     commands    玩家指令「/排位」与入群事件检查

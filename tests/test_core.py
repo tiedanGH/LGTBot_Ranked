@@ -1,5 +1,6 @@
 """单元:配置校验、刷新时段、游戏结束消息解析、lgtbot.db 复制与对局缓存。"""
 
+import math
 import os
 import sqlite3
 import time
@@ -201,6 +202,22 @@ inc, added_f, _ = cache.load_incremental(fdb, fc)
 ck.check([m.id for m in added_f] == [5] and [m.id for m in inc.ranked] == [1, 4], '增量新增的清单外对局只进全部对局')
 ck.eq([m.id for m in cache.load_full(fdb, frozenset({'GA1'}), ('游戏甲', 'lie'), t0 + 25).ranked], [4], '开始时间之前结束的对局不计入')
 ck.eq(cache.load_full(fdb, frozenset({'GA1'})).ranked, [], '没设置比赛游戏时全部不计入')
+
+print('[排位赛总开关]')
+season = env.m('season')
+RUNTIME = env.m('store.runtime').RUNTIME
+RUNTIME.closed_since, RUNTIME.closed_windows = None, []
+cfg_off = dict(config.get(), ranked_enabled=False)
+cfg_on = dict(cfg_off, ranked_enabled=True)
+ck.check(season.reconcile(cfg_off, now=100.0) and RUNTIME.closed_since == 100.0, '关闭时记下起点')
+ck.check(not season.reconcile(cfg_off, now=200.0) and season.windows() == ((100.0, math.inf),), '已关闭时不重复记，关闭中的时段止于无穷')
+ck.check(season.reconcile(cfg_on, now=300.0) and RUNTIME.closed_since is None and season.windows() == ((100.0, 300.0),), '重新开启时把关闭时段收起来')
+RUNTIME.save(force=True)
+RUNTIME.closed_windows = []
+RUNTIME.load()
+ck.eq(RUNTIME.closed_windows, [[100.0, 300.0]], '关闭时段写盘后能读回')
+ck.eq([m.id for m in cache.load_full(fdb, frozenset({'GA1'}), ('游戏甲', 'lie'), 0.0, ((t0 - 1, t0 + 1),)).ranked], [4], '排位赛关闭时段里结束的对局不计入')
+RUNTIME.closed_windows = []
 
 ck.check(os.path.normpath(env.plugin_dir) != os.path.normpath(_env.WORKSPACE)
          or not os.path.exists(os.path.join(env.plugin_dir, 'data')), '工作区没有生成 data/')

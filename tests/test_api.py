@@ -125,6 +125,7 @@ async def main():
     ck.eq(cf['group_labels'], {GA1: '排位一群', GA2: '排位二群'}, '配置页排位群带群名备注')
     ck.check(any(b['appid'] == _env.APPID_A for b in cf['bots']), '配置页列出框架机器人')
     ck.check({'game': '游戏丁', 'count': 1, 'configured': False, 'weekly': False} in cf['seen_games'], f'配置页列出排位群玩过的游戏 {cf["seen_games"]}')
+    ck.eq((cf['schema'][0]['key'], cf['values']['ranked_enabled']), ('ranked_enabled', True), '配置最上面是排位赛总开关，默认开启')
 
     print('[面板保存配置]')
     status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 0}})

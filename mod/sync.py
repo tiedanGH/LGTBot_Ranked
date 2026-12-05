@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import time
 
-from . import config, framework, paths, ranking
+from . import config, framework, paths, ranking, season
 from .listener import gameover
 from .quota import enforcer
 from .store import cache as cache_mod
@@ -104,12 +104,13 @@ class Syncer:
         groups = frozenset(ranking.resolved(cfg))
         games = tuple(cfg['ranking_games'])
         start = config.start_ts(cfg)
+        closed = season.windows()
         dst = paths.data_file(paths.SNAPSHOT_FILE)
         RUNTIME.snapshot = await asyncio.to_thread(snapshot.copy, paths.resolve(cfg['lgtbot_db_path']), dst)
 
         old = cache_mod.current()
-        if full or not old.built_at or (old.groups, old.games, old.start_ts) != (groups, games, start):
-            new = await asyncio.to_thread(cache_mod.load_full, dst, groups, games, start)
+        if full or not old.built_at or (old.groups, old.games, old.start_ts, old.closed) != (groups, games, start, closed):
+            new = await asyncio.to_thread(cache_mod.load_full, dst, groups, games, start, closed)
             result['full'] = True
         else:
             new, _added, rebuilt = await asyncio.to_thread(cache_mod.load_incremental, dst, old)
@@ -134,7 +135,8 @@ class Syncer:
         fresh.reverse()
         result['new'] = len(fresh)
         ranked = [m for m in fresh if cache_mod.is_ranked(new, m)]
-        if ranked:
+        # 排位赛关闭期间不做额度检查;处理进度照常推进,重新开启后不会回头补检
+        if ranked and season.is_open(cfg):
             summary = await enforcer.process_new_matches(ranked, targets, RUNTIME.listener_appid,
                                                          source='gameover' if targets else 'catchup')
             result['capped'] = summary.get('capped', 0)

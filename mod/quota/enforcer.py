@@ -25,7 +25,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from .. import config, framework, ranking
+from .. import config, framework, ranking, season
 from ..store import cache as cache_mod
 from ..store import names as names_mod
 from ..store.idmap import IDMAP
@@ -324,7 +324,7 @@ async def on_member_join(event) -> None:
         IDMAP.learn_group(appid, b_gid, union_group)
     a_gid = union_group or IDMAP.union_of_group(appid, b_gid)
     cfg = config.get()
-    if not ranking.contains(a_gid, b_gid, cfg):
+    if not season.is_open(cfg) or not ranking.contains(a_gid, b_gid, cfg):
         return
     a_gid = a_gid or b_gid
     union = str(d.get('union_openid') or '') or IDMAP.union_of_member(appid, b_uid)
@@ -366,6 +366,8 @@ async def enforce_period(appid: str = '') -> dict:
     管理员在面板上手动解除过的(unmuted)不再补禁,尊重人工处理。
     """
     cfg = config.get()
+    if not season.is_open(cfg):
+        return {'ok': False, 'msg': '排位赛已关闭，不做禁言'}
     p = period_mod.current(cfg)
     RECORDS.ensure_period(p.key)
     appid = listener_appid(appid)

@@ -3,13 +3,23 @@
 ``last_processed`` 是额度检查已经处理到的 lgtbot.db 最大对局 id:重启或热重载后,只有 id 更大的
 对局(插件停机期间结束、没收到游戏结束消息的局)会补做额度检查,已处理过的不会重复禁言。
 首次运行没有这个值时以当时的最大 id 为基线,不追溯插件安装前的对局。
+
+``closed_since`` / ``closed_windows`` 是排位赛总开关关闭的时段(见 season.py),缓存按它过滤。
 """
 
 from __future__ import annotations
 
 from .. import jsonstore, paths
 
-_PERSIST_KEYS = ('last_processed', 'listener_appid', 'last_sync', 'last_gameover', 'last_union_seen')
+_PERSIST_KEYS = ('last_processed', 'listener_appid', 'last_sync', 'last_gameover', 'last_union_seen', 'closed_since', 'closed_windows')
+
+
+def _windows(value) -> list:
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, (list, tuple)) and len(item) == 2 and all(isinstance(x, (int, float)) for x in item):
+            out.append([float(item[0]), float(item[1])])
+    return out
 
 
 class Runtime:
@@ -19,6 +29,8 @@ class Runtime:
         self.last_sync: dict = {}
         self.last_gameover: dict = {}
         self.last_union_seen: float = 0.0
+        self.closed_since: float | None = None      # 排位赛关闭的时刻(开着时为 None)
+        self.closed_windows: list = []              # 已结束的关闭时段 [[起, 止], ...]
         self.snapshot: dict = {}            # 最近一次复制的 lgtbot.db 信息
         self.api: dict = {}                 # API 服务器状态(running / host / port / error)
         self.hook_registered: bool = False
@@ -33,6 +45,9 @@ class Runtime:
         self.last_sync = data.get('last_sync') if isinstance(data.get('last_sync'), dict) else {}
         self.last_gameover = data.get('last_gameover') if isinstance(data.get('last_gameover'), dict) else {}
         self.last_union_seen = float(data.get('last_union_seen') or 0)
+        cs = data.get('closed_since')
+        self.closed_since = float(cs) if isinstance(cs, (int, float)) else None
+        self.closed_windows = _windows(data.get('closed_windows'))
         self.dirty = False
 
     def save(self, force: bool = False) -> None:

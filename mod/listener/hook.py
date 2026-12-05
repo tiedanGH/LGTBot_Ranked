@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import time
 
-from .. import config, framework, ranking
+from .. import config, framework, ranking, season
 from ..store.idmap import IDMAP
 from ..store.runtime import RUNTIME
 from ..store.stats import STATS
@@ -89,6 +89,8 @@ def observe(event) -> None:
     IDMAP.note_bot(appid, author_id, str(author.get('username') or ''), b_gid)
     cfg = config.get()
     if author_id != cfg['listen_bot_openid']:
+        return
+    if not season.is_open(cfg):     # 排位赛已关闭:不同步、不提醒(上面的 id 映射照常学)
         return
     a_gid = union_group or IDMAP.union_of_group(appid, b_gid)
     if not ranking.contains(a_gid, b_gid, cfg):
