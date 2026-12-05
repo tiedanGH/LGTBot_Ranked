@@ -43,6 +43,8 @@ def data() -> dict:
         checks.append(_check('ok', '屏蔽其他机器人',
                              f'机器人 {listener} 的「屏蔽其他机器人」{"已开启" if ignore else "已关闭"}；'
                              '本插件经 before_event 钩子监听，两种设置下都能收到 LGTBot 的消息'))
+    if enforcer.member_api_denied():
+        checks.append(_check('warn', '群成员接口', '无权限（内测未开放）：跨群禁言改读主框架的群成员记录判断，记录里没有的直接尝试禁言'))
 
     target = cfg['listen_bot_openid']
     checks.append(_check('ok' if target else 'err', '监听对象',

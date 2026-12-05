@@ -106,7 +106,8 @@ class FakeSender:
         self.unions: dict[str, str] = {}                # member_openid → union_openid
         self.member_api_error: dict | None = None       # 设置后成员接口统一返回这个错误
         self.mute_error: dict | None = None
-        self.mutes: list[tuple[str, list]] = []
+        self.mutes: list[tuple[str, list]] = []         # 成功的禁言 / 解除
+        self.mute_calls: list[tuple[str, list]] = []    # 全部禁言接口调用(含失败)
         self.sent: list[dict] = []
         self.replies: list[dict] = []
         self.member_queries: list[tuple[str, str]] = []
@@ -139,9 +140,14 @@ class FakeSender:
         return self.records.get(group_id)
 
     async def set_group_member_mute(self, group_id, members):
-        self.mutes.append((group_id, [dict(m) for m in members]))
+        call = (group_id, [dict(m) for m in members])
+        self.mute_calls.append(call)
         if self.mute_error is not None:
             return False, dict(self.mute_error)
+        known = self.members.get(group_id)
+        if known is not None and any(m.get('op') == 'add' and m.get('member_openid') not in known for m in members):
+            return False, {'err_code': 11298, 'message': '成员不存在'}     # 平台拒绝禁言不在群里的人
+        self.mutes.append(call)
         return True, {}
 
     async def send_to_group(self, group_id, content=None, *, msg_id=None, event_id=None, **kw):

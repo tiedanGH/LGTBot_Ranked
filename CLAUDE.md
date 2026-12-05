@@ -107,7 +107,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 
 - 官方接口 `POST /v2/groups/{group_openid}/restrict_chat_setting`：op=add，`mute_expire_at` 为 RFC3339 绝对时刻，最长 30 天，60 QPM，机器人须是群管理员，只能禁言普通成员
 - 到期时刻**每次调用前**按当下重算到下一个刷新时刻（`quota/period.py`），不用「禁言 N 分钟」
-- 对局所在群直接禁言；其他排位群先查成员（`GET /v2/groups/{g}/members/{m}`，30 QPM，内邀能力），不在群内跳过并打警告；接口无权限（11253）时退回框架记录的群成员
+- 对局所在群直接禁言；其他排位群先查成员（`GET /v2/groups/{g}/members/{m}`，30 QPM，内测能力，多数机器人返回 11253 / 40012010 无权限，无权限当天不再调，次日 0 点后再试）；查不到时读主框架记录（本插件机器人的 `get_group_record`，member_openid 和 union 两种 id 都比，再加 LGTBot 库的排位群成员），记录只能证明在群里；都没有就直接尝试禁言，失败记「不在群内」、不 report
 - 主框架的禁言接口失败时只返回 `(False, 响应)` 不上报，失败要自己 `framework.report()`；**消息发送**失败时框架按机器人配置 `message.send_error_response`（默认开）自动回发 api_error 模板，不需要再处理
 - 首次运行以当时最大对局 id 为基线不追溯；`runtime.last_processed` 之后的对局才做额度检查，热重载不会重复禁言
 - 刷新时刻与「今日」一律按服务器本地时间，与 lgtbot.db 的 `finish_time`（引擎写入时的服务器本地时间）同一时区，不提供时区配置

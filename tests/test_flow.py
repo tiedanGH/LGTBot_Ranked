@@ -133,6 +133,7 @@ async def main():
     ck.eq(len(sender.sent), before[0], '以上都不触发提示')
 
     print('[入群检查]')
+    sender.members[GB2][PB[1]] = sender.members[GB2][PB[3]] = 'member'     # 入群后平台上就有这两个成员
     join = _env.event({'op': 0, 't': 'GROUP_MEMBER_ADD', 'id': 'GROUP_MEMBER_ADD:abc',
                        'd': {'group_openid': GB2, 'member_openid': PB[1], 'timestamp': 1}}, sender=sender)
     await commands.on_member_add(join, None)
@@ -318,6 +319,28 @@ async def main():
     ck.check((GB2, PB[2]) in new_mutes and (GB1, PB[2]) in new_mutes, f'两个排位群都禁言 {new_mutes}')
     ck.eq(RECORDS.capped[PA[2]]['source'], 'catchup', '来源记为补检')
     await lifecycle.stop()
+
+    print('[成员接口无权限]')
+    sender.member_api_error = {'err_code': 40012010, 'message': '应用无接口访问权限'}
+    enforcer._member_api_off.clear()
+    n_q, n_r = len(sender.member_queries), len(reports)
+    sender.records[GB1] = {'users': [{'userid': PB[4], 'member_role': 'member'}]}
+    sender.members[GB1][PB[4]] = 'member'
+    r = (await enforcer.mute_in_group(env.bot_b, B, [PA[4]], GA1, source='manual'))[PA[4]]
+    ck.check(r['status'] == 'muted' and '本插件机器人的主框架成员记录' in r['msg'], f'成员接口无权限时按本插件机器人的群成员记录判断 {r}')
+    ck.check(enforcer.member_api_denied(B) and len(sender.member_queries) == n_q + 1, '记住成员接口无权限')
+    ck.eq(enforcer._member_api_off[B], period.day_range()[1], '无权限当天不再调用，次日 0 点后再试')
+    r = (await enforcer.mute_in_group(env.bot_b, B, [PA[3]], GA2, source='manual'))[PA[3]]
+    ck.check(r['status'] == 'muted' and 'LGTBot 机器人的主框架成员记录' in r['msg'], f'也查 LGTBot 机器人库里的排位群成员 {r}')
+    r = (await enforcer.mute_in_group(env.bot_b, B, [PA[9]], GA2, source='manual'))[PA[9]]
+    ck.check(r['status'] == 'muted' and '直接尝试禁言' in r['msg'], f'记录里都没有时直接尝试禁言 {r}')
+    r = (await enforcer.mute_in_group(env.bot_b, B, [PA[4]], GA2, source='manual'))[PA[4]]
+    ck.check(r['status'] == 'not_member' and '直接尝试禁言' in r['msg'] and '禁言接口返回' in r['msg'], f'直接尝试失败按不在群内记录 {r}')
+    ck.eq((len(sender.member_queries), len(reports)), (n_q + 1, n_r), '无权限期间不再调成员接口，直接尝试失败也不上报')
+    ov = env.m('webui.pages.overview').data()
+    ck.check(any(c['title'] == '群成员接口' and c['level'] == 'warn' for c in ov['checks']), '概览提示成员接口无权限')
+    sender.member_api_error = None
+    enforcer._member_api_off.clear()
 
 
 asyncio.run(main())

@@ -14,13 +14,15 @@
 RFC3339 绝对时刻,单次最长 30 天,只能禁言普通成员,机器人须是群管理员)。框架的这个接口失败时
 只返回结果不上报,这里把失败写进框架报错记录,对局群的提示里也如实写出谁没禁上、原因是什么。
 
-禁言前先确认玩家在目标群里(``GET /v2/groups/{g}/members/{m}``,30 QPM,内邀能力):不在群内就跳过
-并记警告,等他入群时由入群检查补上。对局所在的群不查 —— 玩家刚在这个群打完这一局。成员接口无权限
-(11253)时退回本插件机器人在主框架里的群成员记录判断。
+其他排位群禁言前先确认玩家在群里(对局所在的群不查 —— 玩家刚在这个群打完这一局):先调群成员接口
+(``GET /v2/groups/{g}/members/{m}``,30 QPM,内测能力,多数机器人没有权限);接口无权限或查询失败时
+改读主框架数据库的群成员记录(本插件机器人与 LGTBot 机器人两边);记录只能证明在群里,都没有记录就
+直接尝试禁言,失败多半是人不在这个群,按「不在群内」记录、不当作错误上报,等他入群时由入群检查补上。
 """
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 
 from .. import config, framework, ranking
@@ -32,7 +34,8 @@ from ..store.stats import STATS
 from . import period as period_mod
 from .records import RECORDS, STATUS_TEXT
 
-_NO_PERMISSION = '11253'
+_DENIED_CODES = frozenset({'11253', '40012010'})     # 应用无接口访问权限
+_member_api_off: dict[str, float] = {}               # 本插件机器人 appid → 到这个时刻之前不调成员接口(无权限时到次日 0 点)
 
 
 # ──────── 公共小工具 ──────────────────────────────────────────────────────
@@ -92,26 +95,53 @@ def _err_text(data) -> str:
 
 # ──────── 成员检查与禁言 ──────────────────────────────────────────────────
 
-async def _membership(bot, appid: str, b_gid: str, b_uid: str) -> tuple[bool, str, str]:
-    """返回 (是否在群内, 群角色, 说明)。"""
-    try:
-        ok, data = await bot.sender.get_json(f'/v2/groups/{b_gid}/members/{b_uid}')
-    except Exception as e:
-        ok, data = False, {'message': str(e), 'code': -1}
-    if ok and isinstance(data, dict):
-        if data.get('union_openid'):
-            IDMAP.learn_user(appid, b_uid, str(data['union_openid']))
-        return True, str(data.get('member_role') or ''), ''
-    if _err_code(data) == _NO_PERMISSION:
+def _denied(data) -> bool:
+    return _err_code(data) in _DENIED_CODES or '无接口访问权限' in _err_text(data)
+
+
+def _deny_member_api(appid: str, data) -> None:
+    """成员接口无权限:今天之内不再调用,次日 0 点(服务器本地时间)之后再试。"""
+    _member_api_off[appid] = period_mod.day_range()[1]
+    framework.log.info(f'[排位禁言] 群成员接口无权限 {_err_text(data)}，今天改读主框架的群成员记录')
+
+
+def member_api_denied(appid: str = '') -> bool:
+    """群成员接口近期返回过无权限(不给 appid 时任一机器人都算),面板概览用。"""
+    now = time.time()
+    return _member_api_off.get(appid, 0) > now if appid else any(t > now for t in _member_api_off.values())
+
+
+async def _membership(bot, appid: str, a_gid: str, b_gid: str, uid: str, b_uid: str) -> tuple[bool | None, str, str]:
+    """玩家是否在目标群:返回 (True 在群里 / None 判断不了, 群角色, 说明)。
+
+    群成员接口能用就以它为准;无权限或查询失败时读主框架数据库的群成员记录:本插件机器人 data.db 的
+    group_members(框架按群消息记录,开了 use_union_id_for_group 时存的是 union,所以两种 id 都比)和
+    LGTBot 机器人库里的排位群成员。记录只能证明在群里,没有记录时返回 None,由调用方直接尝试禁言。
+    """
+    reason = '成员接口无权限'
+    if _member_api_off.get(appid, 0) <= time.time():
         try:
-            record = await bot.sender.get_group_record(b_gid)
-        except Exception:
-            record = None
-        for user in (record or {}).get('users') or []:
-            if isinstance(user, dict) and str(user.get('userid') or '') == b_uid:
-                return True, str(user.get('member_role') or user.get('role') or ''), '成员接口无权限，按框架成员记录判断'
-        return False, '', '成员接口无权限，框架成员记录里也没有此人'
-    return False, '', f'成员查询失败 {_err_text(data)}'
+            ok, data = await bot.sender.get_json(f'/v2/groups/{b_gid}/members/{b_uid}')
+        except Exception as e:
+            ok, data = False, {'message': str(e), 'code': -1}
+        if ok and isinstance(data, dict):
+            if data.get('union_openid'):
+                IDMAP.learn_user(appid, b_uid, str(data['union_openid']))
+            return True, str(data.get('member_role') or ''), ''
+        if _denied(data):
+            _deny_member_api(appid, data)
+        else:
+            reason = f'成员查询失败 {_err_text(data)}'
+    try:
+        record = await bot.sender.get_group_record(b_gid)
+    except Exception:
+        record = None
+    for user in (record or {}).get('users') or []:
+        if isinstance(user, dict) and str(user.get('userid') or '') in (b_uid, uid):
+            return True, str(user.get('member_role') or user.get('role') or ''), f'{reason}，按本插件机器人的主框架成员记录判断'
+    if uid in names_mod.current().members.get(a_gid, set()):
+        return True, '', f'{reason}，按 LGTBot 机器人的主框架成员记录判断'
+    return None, '', f'{reason}，主框架记录里也没有，直接尝试禁言'
 
 
 async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source: str,
@@ -121,13 +151,12 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
     results: dict[str, dict] = {}
     b_gid = IDMAP.group_of(appid, a_gid)
 
-    def _done(uid, status, msg='', until='', b_uid=''):
+    def _done(uid, status, msg='', until='', tried=False):
         results[uid] = {'status': status, 'msg': msg, 'until': until}
         RECORDS.set_group(uid, a_gid, status=status, b_gid=b_gid, until=until, msg=msg,
                           source=source, name=display_name(uid))
         if status in ('not_member', 'unmapped_user', 'unmapped_group'):
-            framework.log.warning(f'[排位禁言] {display_name(uid)} 在群 {a_gid} {STATUS_TEXT[status]}'
-                                  + (f'：{msg}' if msg else '') + '，未调用禁言')
+            framework.log.warning(f'[排位禁言] {display_name(uid)} 在群 {a_gid} {STATUS_TEXT[status]}' + (f'：{msg}' if msg else '') + ('' if tried else '，未调用禁言'))
 
     for uid in uids:
         if not cfg['mute_enabled']:
@@ -142,11 +171,9 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
             continue
         role = (roles or {}).get(b_uid, '')
         note = ''
+        present = True
         if check_membership:
-            present, role_, note = await _membership(bot, appid, b_gid, b_uid)
-            if not present:
-                _done(uid, 'not_member', note)
-                continue
+            present, role_, note = await _membership(bot, appid, a_gid, b_gid, uid, b_uid)
             role = role_ or role
         if role in ('owner', 'admin'):
             _done(uid, 'admin')
@@ -161,6 +188,9 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
         if ok:
             STATS.incr('mutes')
             _done(uid, 'muted', note, until)
+        elif present is None:
+            # 判断不了是否在群时直接试的禁言:失败多半是不在这个群,按不在群内记录,不当作错误上报
+            _done(uid, 'not_member', f'{note}，禁言接口返回 {_err_text(data)}', tried=True)
         else:
             STATS.incr('mute_failures')
             msg = _err_text(data)
@@ -299,13 +329,15 @@ async def on_member_join(event) -> None:
     a_gid = a_gid or b_gid
     union = str(d.get('union_openid') or '') or IDMAP.union_of_member(appid, b_uid)
     bot = framework.get_bot(appid)
-    if not union and bot is not None:
+    if not union and bot is not None and not member_api_denied(appid):
         try:
             ok, data = await bot.sender.get_json(f'/v2/groups/{b_gid}/members/{b_uid}')
         except Exception:
             ok, data = False, {}
         if ok and isinstance(data, dict):
             union = str(data.get('union_openid') or '')
+        elif _denied(data):
+            _deny_member_api(appid, data)
     if not union:
         framework.log.warning(f'[入群检查] 群 {b_gid} 新成员 {b_uid} 没有 union_openid，无法核对排位额度')
         return
