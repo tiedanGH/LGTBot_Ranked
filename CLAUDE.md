@@ -7,12 +7,12 @@
 
 ## 1. 修改边界
 
-| 范围                                                     | 是否可改                                 |
-|--------------------------------------------------------|--------------------------------------|
-| 本仓库全部文件                                                | ✅ 可改                                 |
-| ElainaBot 主框架（`core/` / `web/` / 根目录 `main.py`）        | ❌ 不可改                                |
-| LGTBot 主插件 `plugins/LGTBot_ElainaBot/`（含 lgtbot 引擎子模块） | ❌ 不可改，也不能 import 它的模块 —— 本插件只读它产生的数据 |
-| 原始 `lgtbot.db`                                         | ❌ 只能复制，**绝不直接查询或写入**                 |
+| 范围                                                     | 是否可改                                                           |
+|--------------------------------------------------------|----------------------------------------------------------------|
+| 本仓库全部文件                                                | ✅ 可改                                                           |
+| ElainaBot 主框架（`core/` / `web/` / 根目录 `main.py`）        | ❌ 不可改                                                          |
+| LGTBot 主插件 `plugins/LGTBot_ElainaBot/`（含 lgtbot 引擎子模块） | ❌ 不可改，也不能 import 它的模块 —— 本插件只读它产生的数据，要它执行指令时走它的外部消息 API（§5.10） |
+| 原始 `lgtbot.db`                                         | ❌ 只能复制，**绝不直接查询或写入**                                           |
 
 需要改主框架或 LGTBot 主插件时，先向用户说明并征得同意。
 
@@ -80,9 +80,9 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 
 ### 5.2 监听
 
-- 主框架的「屏蔽其他机器人」（`non_at_message.ignore_bot_sender`，默认开）在插件分发之前就丢弃机器人消息，`@handler` 收不到 LGTBot 的消息 —— 游戏结束只能在 `before_event` 钩子里识别（`listener/hook.py`）
+- 主框架的「屏蔽其他机器人」（`non_at_message.ignore_bot_sender`，默认开）在插件分发之前就丢弃机器人消息，`@handler` 收不到 LGTBot 的消息 —— 游戏结束与房间消息只能在 `before_event` 钩子里识别（`listener/hook.py`）
 - 钩子对**所有机器人**的事件都会触发、不经过插件绑定过滤，必须自己用 `framework.is_listener_bot()` 筛选
-- 钩子只读不改、**必须原样返回 event**，内部异常全部吞掉；不能在钩子里做 I/O 或等待，重活交给 `sync.SYNC`
+- 钩子只读不改、**必须原样返回 event**，内部异常全部吞掉；不能在钩子里做 I/O 或等待，重活交给 `sync.SYNC`（同步用 `request`，中断、禁言、发提示用 `spawn`）
 - 钩子按 owner 注册，热重载时先 `unregister_owner` 再注册
 
 ### 5.3 游戏结束消息
@@ -103,13 +103,15 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - 查询 API 只有一个接口 `GET /`，一次返回全部数据（`api/payload.py`）；要加内容就加字段，不另开接口
 - LGTBot 机器人的主框架用户库（昵称 / 群名 / 群成员）可以直接只读查询，不复制；只查排位群相关的行（`store/names.py`）
 
-### 5.5 禁言
+### 5.5 额度与禁言
 
+- 额度用完只提示、不禁言（`enforcer.process_new_matches`）；额度用完的玩家加入排位游戏时警告、开局时中断（`quota/guard.py`），开局次数记在 `RECORDS` 该玩家条目的 `interrupts`，同一时段第 `SENTENCE_AT`（2）次起判禁言（`is_sentenced`），在全部排位群禁言到下一个刷新时刻；没配 token 或中断失败也照样计次、照样禁言
+- 入群禁言、面板补禁、游戏结束时的补禁只针对已判禁言、且没被手动解除过（`pardoned`：任一群状态为 `unmuted`）的玩家；只中断过一次的不禁言
 - 官方接口 `POST /v2/groups/{group_openid}/restrict_chat_setting`：op=add，`mute_expire_at` 为 RFC3339 绝对时刻，最长 30 天，60 QPM，机器人须是群管理员，只能禁言普通成员
 - 到期时刻**每次调用前**按当下重算到下一个刷新时刻（`quota/period.py`），不用「禁言 N 分钟」
-- 对局所在群直接禁言；其他排位群先查成员（`GET /v2/groups/{g}/members/{m}`，30 QPM，内测能力，多数机器人返回 11253 / 40012010 无权限，无权限当天不再调，次日 0 点后再试）；查不到时读主框架记录（本插件机器人的 `get_group_record`，member_openid 和 union 两种 id 都比，再加 LGTBot 库的排位群成员），记录只能证明在群里；都没有就直接尝试禁言，失败记「不在群内」、不 report
+- 开局所在群直接禁言；其他排位群先查成员（`GET /v2/groups/{g}/members/{m}`，30 QPM，内测能力，多数机器人返回 11253 / 40012010 无权限，无权限当天不再调，次日 0 点后再试）；查不到时读主框架记录（本插件机器人的 `get_group_record`，member_openid 和 union 两种 id 都比，再加 LGTBot 库的排位群成员），记录只能证明在群里；都没有就直接尝试禁言，失败记「不在群内」、不 report
 - 主框架的禁言接口失败时只返回 `(False, 响应)` 不上报，失败要自己 `framework.report()`；**消息发送**失败时框架按机器人配置 `message.send_error_response`（默认开）自动回发 api_error 模板，不需要再处理
-- 首次运行以当时最大对局 id 为基线不追溯；`runtime.last_processed` 之后的对局才做额度检查，热重载不会重复禁言
+- 首次运行以当时最大对局 id 为基线不追溯；`runtime.last_processed` 之后的对局才做额度检查，热重载不会重复提示
 - 刷新时刻与「今日」一律按服务器本地时间，与 lgtbot.db 的 `finish_time`（引擎写入时的服务器本地时间）同一时区，不提供时区配置
 
 ### 5.6 热重载
@@ -127,26 +129,45 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - 插件加载后在后台低频检查一次（距上次检查不足半小时就不联网），只点亮标签红点、不自动更新
 - 测试工装默认把 `updater.REPO_DIR` 指向沙箱空目录，**测试绝不能对工作区或测试环境跑 git fetch / pull**；更新相关用例用本地裸仓库模拟远程
 
-### 5.8 开局提醒
+### 5.8 房间管控与开局检查
 
-- LGTBot 建房、加入 / 退出、改设置的回复末尾带 `BriefInfo`：「游戏名称：X」「- 倍率：N」（引擎 `match_phase_base.cc`；试玩局显示「倍率：0（开启计分后为 N）」）；建房那条含「报名比赛」（`match_manager.cc::StartGame`）
-- `listener/lobby.py` 在钩子里识别：排位群开了清单外（❌）、倍率 0、不是本周游戏的房间就回复提醒，清单外与非本周两种列出本周游戏（没设时列比赛游戏），回复在 LGTBot 那条消息下；同一房间只在判定变化时提醒一次，建房或游戏结束后重新判定
+- LGTBot 建房、加入 / 退出、改设置的回复末尾带 `BriefInfo`：「游戏名称：X」「- 倍率：N」（引擎 `match_phase_base.cc`；试玩局显示「倍率：0（开启计分后为 N）」）；建房那条含「报名比赛」（`match_manager.cc::StartGame`），加入那条以「玩家 <@X> 加入了游戏」开头（`match_lobby.cc::Join`）
+- 开局时 `match.cc` 用 BoardcastAtAll 先 @ 全部玩家再写「游戏开始，您可以使用「帮助」命令」，不带游戏名称；房间解散 / 中断写「游戏已解散」「游戏已中断」，所有人退出写「所有玩家都退出了游戏，游戏解散」。一个群同一时刻只有一个房间，`listener/lobby.py` 按群记住最近一次的房间信息（`remember` / `room_of`），解散、中断、游戏结束时 `forget`；开局前没见过房间信息的（插件刚重启）跳过
+- 判定顺序 `unlisted`（不在比赛游戏清单）→ `offweek`（设了本周游戏而它不是本周游戏）→ `zero`（倍率 0）；前两种是 `BLOCKED`，`lobby.can_interrupt()`（排位赛进行中、配了 token、比赛游戏清单不为空）时经消息 API 中断并说明只能开哪些游戏，否则只提醒；`zero` 只提醒。提醒与说明都回复在 LGTBot 那条消息下，同一房间只在判定变化时处理一次，建房或房间结束后重新判定；开局时房间仍是 `BLOCKED` 就再中断一次
+- 额度用完的玩家：加入警告只针对消耗额度的房间（`check` 返回空）；开局消息的 @ 列表里有额度用完的就中断、记次、警告，第二次起禁言（`quota/guard.py`）。@ 里是本插件机器人视角的 openid，经 id 映射换成 LGTBot 视角
 - 非本周游戏的提醒对玩家说「不会计入排位赛」，指 API 调用方（官方排位统计）不计入；本插件仍把它记作排位对局，统计与 API 照常包含，调用方按 `weekly_games` 过滤
-- 引擎这几段文案若有变化，必须同步改 `listener/lobby.py` 和测试里的 `room_text()`
+- LGTBot 桥接层编译引擎时把指令前缀 `META_COMMAND_SIGN` 设成 `/`（引擎默认 `#`）：识别引擎文案不依赖前缀，给玩家的提示里写指令一律用 `/`（如「/退出」）
+- 引擎这几段文案若有变化，必须同步改 `listener/lobby.py` 和测试里的 `room_text()` / `start_text()` / `closed_text()`
 
 ### 5.9 排位赛总开关
 
 - `ranked_enabled`（`season.py`）：关闭时在运行状态记下 `closed_since`，重新开启时收进 `closed_windows`；缓存按这些时段过滤（`cache.closed`），关闭期间结束的对局永不计入，重启、重新开启都不补算；插件没运行时改的开关在启动时由 `season.reconcile()` 补记
-- 关闭期间：钩子不处理游戏结束与房间消息，同步不做额度检查（处理进度照常推进），入群不检查，补禁拒绝，`/排位` 回复「排位赛已结束」、结束时间与结束前的对局数 / 一位数据（不含额度）；id 映射照常学习
+- `season.in_progress()`：开关开启且过了开始时间（没设开始时间算已开始）；房间中断、加入警告、开局检查与刷新 @全体 只在这时做，开始时间之前房间只提醒
+- 关闭期间：钩子不处理游戏结束与房间消息（不中断、不提醒），同步不做额度检查（处理进度照常推进），入群不检查，补禁拒绝，不发刷新 @全体，`/排位` 回复「排位赛已结束」、结束时间与结束前的对局数 / 一位数据（不含额度）；id 映射照常学习
 - `/排位` 的回复用框架 `event.reply(内容, 按钮)` 附「🏆 排位赛数据查询」按钮（跳转排位赛官网）：按钮写 `{'text', 'link'}`，框架转成跳转链接（action type 0）；网址取配置 `site_url`，换赛季改配置即可，留空不附
 - lgtbot.db 的结束时间只精确到秒：关闭 / 重新开启的同一秒内结束的对局归属可能差一秒，测试里造对局要跨过那一秒
+
+### 5.10 LGTBot 消息 API
+
+- 本插件机器人和 LGTBot 机器人互相屏蔽，本插件发的消息 LGTBot 收不到；要 LGTBot 执行指令只能调 LGTBot 插件的外部消息 API（`mod/lgtapi.py`）：`POST /api/ext/lgtbot/message`，`Authorization: Bearer <token>`，请求体 `{"group_openid", "content"}`，与主框架共用 HTTP 端口（`lgtbot_api_url` 留空时取 `framework.server_port()`）
+- 引擎把请求当作 token 绑定玩家在该群真实发出的消息处理：「%中断」是管理指令，按绑定玩家判断权限，token 必须绑定 LGTBot 超级管理员（外部消息没有群身份，群主 / 群管理员代理不生效）；`group_openid` 用 LGTBot 视角的群 id
+- 不带比赛 id 的「%中断」强制结束该群当前的房间（未开始的解散，已开始的不写库），引擎回复「中断成功」并 @ 全部玩家「游戏已解散」，这条消息会让 lobby 清掉房间信息
+- 返回成功只代表引擎已收到；失败要 `framework.report()`，最近一次结果记在 `RUNTIME.lgtapi_last`，面板概览展示
+- token 是密钥：配置类型 `secret`，面板用密码框，不写进日志与报错上下文
+- 只用这枚用户 token；LGTBot 的自动化 token 还能编译、重启 LGTBot，不要让本插件持有（刷新 @全体 因此由本插件机器人自己发）
+
+### 5.11 刷新 @全体
+
+- 由本插件机器人自己发主动消息（`quota/atall.py`），不经 LGTBot：官方 markdown 标签 `<qqbot-at-everyone />`，必须用 markdown 发（`msg_type=2`）；要求机器人是该群管理员 / 群主且该群开了主动消息，发之前查 `get_group_bot_state`（`member_role` / `allow_proactive_msg`），不满足的群记下原因不发
+- 每天只在最后一个刷新时刻（`period.last_point()`，取 `max(refresh_hours)`）发一批；后台每 `POLL` 秒检查，刷新时刻后 `GRACE` 秒内补发；批次标识（刷新时刻）记在 `RUNTIME.at_all`，先占批次再发，重启 / 热重载不重发
+- 排位赛不在进行中（关闭或还没到开始时间）不发；测试把 `atall.POLL` 调大，直接调 `due()` / `send_all()`
 
 ---
 
 ## 6. 代码风格
 
 - 入口 `main.py` 只做四件事：元数据、捕获 PluginContext、注册 handler、`on_load` / `on_unload`；逻辑一律放 `mod/`
-- 按功能拆子包：`listener/` 监听、`store/` 数据、`quota/` 额度与禁言、`api/` 查询 API、`webui/` 面板、`ops/` 运维（在线更新）；新功能先放进最契合的子包，职责明显独立才新建文件
+- 按功能拆子包：`listener/` 监听、`store/` 数据、`quota/` 额度、开局检查、禁言与刷新提醒、`api/` 查询 API、`webui/` 面板、`ops/` 运维（在线更新）；新功能先放进最契合的子包，职责明显独立才新建文件
 - 对 `core.*` 的运行期依赖集中在 `mod/framework.py`（`@handler` 装饰器与 `web_pages` 注册除外）
 - 语法与标准库用法要兼容框架支持的最低版本 Python 3.11（CI 同时在 3.11 与 3.13 上跑测试）
 - 路径一律 `paths.data_file(...)` / `paths.DATA_DIR` 属性访问，不要 from-import 成常量（测试靠改 `paths.DATA_DIR` 重定向）；import 时不落盘
@@ -166,6 +187,7 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 - 默认测试 `<框架根目录>/plugins/LGTBot_Ranked`，即**同步到测试环境的那份**（证明部署副本是好的）；开发中可加 `PLUGIN_DIR=<工作区目录>` 测工作区
 - 工装 `tests/_env.py` 复用框架真实 `core` 包，只把 `core.application` 换成假应用；全部落盘进临时目录，**绝不能在工作区或测试环境生成 `data/`**
 - `_env.write_config()` 默认把 `TEST_GAMES` 设为比赛游戏：用例造对局要用这些游戏名，测「不计入」时用清单外的名字
+- `tests/test_guard.py` 测房间管控、开局中断、二次禁言与刷新 @全体：LGTBot 消息 API 用 `_env.FakeLgtApi`（本机 aiohttp 服务）替身，记录收到的请求、可设返回，**绝不连真实 LGTBot**
 - **CI**：`.github/workflows/tests.yml` 在推送到 main、向 main 发 PR 时自动跑全部测试，也可在 Actions 页手动触发（框架更新后用来确认兼容）：检出框架仓库 `ElainaCore/ElainaBot_v2` 最新的 main，把本仓库放到它的 `plugins/LGTBot_Ranked`，装框架的 `requirements.txt` 后分别用 Python 3.11 与 3.13 执行 `tests/run_all.py`
 - CI 里只有干净的框架检出（配置只有示例文件）和框架依赖：测试不能依赖框架配置文件、真实数据、外网或 secrets；测试要用到框架依赖以外的第三方包时，同步在 workflow 里安装
 - 改动行为时同步补测试
@@ -174,11 +196,11 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 
 ## 8. 文档
 
-| 文件                              | 内容                                       |
-|---------------------------------|------------------------------------------|
-| `README.md`                     | 功能、工作原理、部署、配置项、额度与禁言规则、玩家指令、数据文件、文件结构、测试 |
-| `mod/api/README.md`             | 查询 API 调用说明（接口、参数、字段、错误、示例）              |
-| `mod/api/example_response.json` | `GET /` 返回示例（示例数据一律用虚构 id，不放真实玩家数据）      |
+| 文件                              | 内容                                                 |
+|---------------------------------|----------------------------------------------------|
+| `README.md`                     | 功能、工作原理、部署、配置项、额度与禁言规则、房间管控、刷新提醒、玩家指令、数据文件、文件结构、测试 |
+| `mod/api/README.md`             | 查询 API 调用说明（接口、参数、字段、错误、示例）                        |
+| `mod/api/example_response.json` | `GET /` 返回示例（示例数据一律用虚构 id，不放真实玩家数据）                |
 
 - 仓库是公开的：文档只写开发细节与要求，不写本机 / 服务器路径与具体部署环境
 - 功能、配置项、文件结构、API 字段有变化时，在同一个 commit 里同步更新对应文档

@@ -7,9 +7,10 @@
     ['ranked_enabled', 'site_url'],
     ['lgtbot_appid', 'listen_bot_openid'],
     ['lgtbot_db_path'],
+    ['lgtbot_api_url', 'lgtbot_api_token'],
     ['ranking_games', 'weekly_games', 'ranking_groups'],
     ['ranked_start', 'period_limit', 'refresh_hours'],
-    ['mute_enabled', 'notice_enabled'],
+    ['mute_enabled', 'at_all_enabled'],
     ['api_enabled', 'api_host', 'api_port'],
   ];
 
@@ -37,8 +38,12 @@
         return `<input type="text" id="${id}" value="${esc(value)}" list="${id}-list" autocomplete="off">`
              + `<datalist id="${id}-list">${opts}</datalist>`;
       }
-      default:
-        return `<input type="text" id="${id}" value="${esc(value)}" spellcheck="false">`;
+      case 'secret':
+        return `<input type="password" id="${id}" value="${esc(value)}" autocomplete="new-password" spellcheck="false">`;
+      default: {
+        const ph = f.key === 'lgtbot_api_url' ? ` placeholder="${esc(data.lgtapi_default || '')}"` : '';
+        return `<input type="text" id="${id}" value="${esc(value)}"${ph} spellcheck="false">`;
+      }
     }
   }
 

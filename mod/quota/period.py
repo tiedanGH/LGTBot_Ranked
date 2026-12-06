@@ -51,6 +51,12 @@ def current(cfg: dict, now_ts: float | None = None) -> Period:
     return Period(start, end)
 
 
+def last_point(cfg: dict, now_ts: float | None = None) -> datetime:
+    """当天最后一个刷新时刻(配置里最晚的那个整点)。"""
+    hour = max(int(h) for h in (cfg.get('refresh_hours') or [6, 18]))
+    return _at(now_dt(now_ts).date(), hour)
+
+
 def day_range_of(d: date) -> tuple[float, float]:
     """某一天的 [0 点, 次日 0 点) 时间戳。"""
     return _at(d, 0).timestamp(), _at(d + timedelta(days=1), 0).timestamp()

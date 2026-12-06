@@ -1,4 +1,4 @@
-"""挂在框架 ``before_event`` 上的观察钩子:学习 id 映射、识别 LGTBot 的游戏结束消息与房间信息(开局提醒)。
+"""挂在框架 ``before_event`` 上的观察钩子:学习 id 映射、识别 LGTBot 的游戏结束消息与房间消息(房间管控、开局检查)。
 
 为什么不用普通 @handler:主框架的「屏蔽其他机器人」(``non_at_message.ignore_bot_sender``,默认开启)
 在插件分发之前就把 ``author.bot=true`` 的消息丢掉了(core/bot/event.py ``_on_event``),handler 永远收不到
@@ -7,7 +7,7 @@ LGTBot 发的消息。``before_event`` 钩子在这道过滤之前执行,不受�
 LGTBot 的消息推给它。
 
 钩子对所有机器人的事件都会触发,这里按插件机器人绑定只看本插件机器人的事件;每条事件只做几次字典操作,
-需要等待的活(复制数据库、禁言)交给同步任务在后台跑。
+需要等待的活(复制数据库、中断房间、禁言、发提示)交给同步任务在后台跑。
 """
 
 from __future__ import annotations
@@ -99,11 +99,7 @@ def observe(event) -> None:
     msg_id = str(d.get('id') or event.message_id or '')
     from .. import sync
     if not gameover.is_game_over(text):
-        room = lobby.parse(text)
-        if room is not None:
-            kind, content = lobby.check(room, cfg)
-            if lobby.should_warn(a_gid or b_gid, room, kind):
-                sync.SYNC.spawn(lobby.send(appid, b_gid, msg_id, content))
+        _room_message(appid, a_gid, b_gid, msg_id, text, cfg, roles)
         return
     lobby.forget(a_gid or b_gid)
     parsed = gameover.parse(text)
@@ -117,6 +113,29 @@ def observe(event) -> None:
     STATS.incr('gameovers_recorded')
     framework.log.info(f'[监听] 群 {a_gid or b_gid} 一局排位结束（{len(parsed.db_rows)} 人），准备同步')
     sync.SYNC.request('gameover', gameover.GameOverEvent(appid=appid, b_gid=b_gid, a_gid=a_gid, message_id=msg_id, parsed=parsed, roles=roles))
+
+
+def _room_message(appid: str, a_gid: str, b_gid: str, msg_id: str, text: str, cfg: dict, roles: dict) -> None:
+    """LGTBot 的房间消息:解散 / 中断、开局、建房 / 加入 / 改设置(带房间信息);要处理的交给同步任务在后台跑。"""
+    from .. import sync
+    from ..quota import guard
+    gid = a_gid or b_gid
+    if lobby.is_closed(text):
+        lobby.forget(gid)
+        return
+    members = lobby.parse_start(text)
+    if members is not None:
+        sync.SYNC.spawn(guard.on_start(appid, a_gid, b_gid, msg_id, members, roles))
+        return
+    room = lobby.parse(text)
+    if room is None:
+        return
+    lobby.remember(gid, room)
+    kind, warn = lobby.check(room, cfg)
+    if lobby.should_warn(gid, room, kind):
+        sync.SYNC.spawn(lobby.enforce(appid, a_gid, b_gid, msg_id, room, kind, warn))
+    elif not kind and room.joined:
+        sync.SYNC.spawn(guard.on_join(appid, a_gid, b_gid, msg_id, room.joined))
 
 
 async def _on_before_event(event):

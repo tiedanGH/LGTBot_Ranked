@@ -22,7 +22,7 @@ from . import framework, paths
 class Field:
     key: str
     default: object
-    kind: str        # str / appid / openid / path / url / lines / games / datetime / int / hours / bool / host
+    kind: str        # str / appid / openid / path / url / secret / lines / games / datetime / int / hours / bool / host
     label: str
     help: str = ''
     min: int = 0
@@ -30,11 +30,13 @@ class Field:
 
 
 FIELDS: tuple[Field, ...] = (
-    Field('ranked_enabled', True, 'bool', '排位赛总开关', '关闭即结束排位赛：之后的对局不再记录，不禁言、不发提醒，/排位 回复排位赛已结束'),
+    Field('ranked_enabled', True, 'bool', '排位赛总开关', '关闭即结束排位赛：之后的对局不再记录，不中断、不禁言、不发提醒，/排位 回复排位赛已结束'),
     Field('site_url', 'https://tiedan.site/pages/match/2026/lgtbot-s0/', 'url', '排位赛官网', '/排位 回复下方的跳转按钮；留空则不附按钮'),
     Field('lgtbot_appid', '', 'appid', 'LGTBot 机器人 appid', '读取它在主框架里的用户库（昵称 / 群名 / 群成员），生成头像链接'),
     Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径'),
     Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid', 'LGTBot 机器人在【本插件机器人】视角下的 openid'),
+    Field('lgtbot_api_url', '', 'url', 'LGTBot 消息 API 地址', '留空即本机主框架 http://127.0.0.1:<主框架端口>'),
+    Field('lgtbot_api_token', '', 'secret', 'LGTBot 消息 API token', 'LGTBot 面板「消息日志 → API 管理」新建用户生成，该用户须是 LGTBot 超级管理员；留空则只提醒、不中断对局'),
     Field('ranking_games', [], 'games', '比赛游戏', '每行一个游戏名称，只有清单里的游戏计入排位赛；不填则所有对局都不计入'),
     Field('weekly_games', [], 'games', '本周游戏', '每行一个游戏名称，只有本周游戏消耗额度；不填则所有比赛游戏都消耗额度'),
     Field('ranking_groups', [], 'lines', '排位群', 'LGTBot 机器人视角的 id（union_group_openid），行内 # 之后可写备注'),
@@ -43,9 +45,8 @@ FIELDS: tuple[Field, ...] = (
           '每个刷新时段内，玩家在全部排位群合计可打的排位局数', 1, 1000),
     Field('refresh_hours', [6, 18], 'hours', '每日刷新时刻',
           '整点，逗号分隔，按服务器本地时间；每到一个刷新时刻额度重置为上限'),
-    Field('mute_enabled', True, 'bool', '达到上限自动禁言',
-          '打满上限后在全部排位群禁言到下一个刷新时刻（需要本插件机器人是群管理员）'),
-    Field('notice_enabled', True, 'bool', '禁言后发提示', '在对局结束的群里合并发一条额度用完提示，新入群被禁言时也提示'),
+    Field('mute_enabled', True, 'bool', '二次开局禁言', '同一时段第二次在额度用完后开局，在全部排位群禁言到下一个刷新时刻（需要本插件机器人是群管理员）'),
+    Field('at_all_enabled', True, 'bool', '刷新时 @全体', '每天最后一个刷新时刻在全部排位群 @全体成员 提醒额度已刷新（需要本插件机器人是群管理员并开启主动消息）'),
     Field('api_enabled', True, 'bool', '开启查询 API', '独立 HTTP 服务器，GET 访问，无需验证'),
     Field('api_host', '0.0.0.0', 'host', 'API 监听地址', '0.0.0.0 对外开放；只给本机用就填 127.0.0.1'),
     Field('api_port', 18090, 'int', 'API 端口', '修改后自动重启 API 服务器', 1, 65535),
@@ -57,6 +58,7 @@ _OPENID_RE = re.compile(r'^[0-9A-Za-z_-]{0,128}$')
 _GROUP_RE = re.compile(r'^[0-9A-Za-z_-]{6,128}$')
 _HOST_RE = re.compile(r'^[0-9A-Za-z.:_\-\[\]]{1,255}$')
 _URL_RE = re.compile(r'^https?://\S{1,500}$')
+_SECRET_RE = re.compile(r'^[\x21-\x7e]{0,256}$')
 _TRUE = {'1', 'true', 'yes', 'on', '是', '开'}
 _FALSE = {'0', 'false', 'no', 'off', '否', '关', ''}
 
@@ -124,6 +126,11 @@ def _parse(f: Field, value):
         text = '' if value is None else str(value).strip()
         if text and not _URL_RE.match(text):
             return f.default, '需要以 http:// 或 https:// 开头，不能有空格'
+        return text, ''
+    if f.kind == 'secret':
+        text = '' if value is None else str(value).strip()
+        if not _SECRET_RE.match(text):
+            return f.default, '只能是不含空格的字母、数字与符号，最长 256 个字符'
         return text, ''
     if f.kind in ('str', 'path', 'appid', 'openid', 'host'):
         text = '' if value is None else str(value).strip()

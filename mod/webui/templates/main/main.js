@@ -58,8 +58,8 @@ function meter(used, limit) {
 }
 
 function statusBadge(status, text) {
-  const cls = status === 'muted' ? 'err' : (status === 'unmuted' ? 'ok'
-            : (['failed', 'unmapped_user', 'unmapped_group'].includes(status) ? 'warn' : ''));
+  const cls = status === 'muted' ? 'err' : (status === 'unmuted' ? 'ok' : (status === 'interrupted' ? 'accent'
+            : (['failed', 'unmapped_user', 'unmapped_group', 'interrupt_failed'].includes(status) ? 'warn' : '')));
   return `<span class="badge ${cls}">${esc(text || status)}</span>`;
 }
 

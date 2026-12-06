@@ -114,6 +114,15 @@ class FakeSender:
         self.records: dict[str, dict] = {}              # get_group_record 返回值
         self.group_infos: dict[str, dict] = {}          # get_group_info 返回值
         self.info_queries: list[str] = []
+        self.bot_states: dict[str, dict] = {}           # get_group_bot_state 返回值(没有的群按查询失败)
+        self.send_error: dict | None = None             # 设置后发消息统一失败
+
+    async def get_group_bot_state(self, group_id, *, return_error=False):
+        data = self.bot_states.get(group_id)
+        if data is None:
+            err = {'code': 11255, 'message': '查询失败'}
+            return (None, err) if return_error else None
+        return (dict(data), None) if return_error else dict(data)
 
     async def get_group_info(self, group_id, *, return_error=False):
         self.info_queries.append(group_id)
@@ -150,8 +159,10 @@ class FakeSender:
         self.mutes.append(call)
         return True, {}
 
-    async def send_to_group(self, group_id, content=None, *, msg_id=None, event_id=None, **kw):
-        self.sent.append({'group': group_id, 'content': content, 'msg_id': msg_id, 'event_id': event_id})
+    async def send_to_group(self, group_id, content=None, *, msg_id=None, event_id=None, msg_type=None, **kw):
+        if self.send_error is not None:
+            return False, dict(self.send_error), {}
+        self.sent.append({'group': group_id, 'content': content, 'msg_id': msg_id, 'event_id': event_id, 'msg_type': msg_type})
         return True, {}, {}
 
     async def reply(self, event, content=None, *a, **kw):
@@ -265,11 +276,57 @@ def gameover_text(ordered, mention_of, *, recorded=True, ai=0):
     return text
 
 
-def room_text(game: str, multiple: str = '1', *, head: str = 'new') -> str:
-    """按 match_manager.cc / match_lobby.cc 拼一条带 BriefInfo 的房间消息;head: new 建房 / join 加入 / set 改设置。"""
-    heads = {'new': '现在玩家可以在群里通过「#加入」报名比赛，房主也可以通过「帮助」（不带#号）查看所有支持的游戏设置',
-             'join': '玩家 <@SOMEONE> 加入了游戏', 'set': '设置成功！'}
+def room_text(game: str, multiple: str = '1', *, head: str = 'new', who: str = 'SOMEONE') -> str:
+    """按 match_manager.cc / match_lobby.cc 拼一条带 BriefInfo 的房间消息(指令前缀按桥接层编译的 /);head: new 建房 / join 加入 / set 改设置。"""
+    heads = {'new': '现在玩家可以在群里通过「/加入」报名比赛，房主也可以通过「帮助」（不带/号）查看所有支持的游戏设置',
+             'join': f'玩家 <@{who}> 加入了游戏', 'set': '设置成功！'}
     return f'{heads[head]}\n\n游戏名称：{game}\n- 倍率：{multiple}\n- 当前用户数：1\n- 当前电脑数：0'
+
+
+def start_text(members) -> str:
+    """按 match.cc 拼开局消息:BoardcastAtAll 先 @ 全部玩家再换行。"""
+    return ''.join(f'<@{m}>' for m in members) + '\n游戏开始，您可以使用「帮助」命令（不带/号），查看可执行命令'
+
+
+def closed_text(members) -> str:
+    """按 match_lobby.cc / match_running.cc 拼房间被中断后的解散消息。"""
+    return ''.join(f'<@{m}>' for m in members) + '\n游戏已解散，谢谢大家参与'
+
+
+class FakeLgtApi:
+    """LGTBot 外部消息 API 的替身(本机真实 HTTP 服务):记下收到的请求,按 ``reply`` 返回。"""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.reply = (200, {'success': True, 'message': '已转发给引擎', 'scene': 'group'})
+        self.port = free_port()
+        self._runner = None
+
+    @property
+    def url(self) -> str:
+        return f'http://127.0.0.1:{self.port}'
+
+    async def start(self):
+        from aiohttp import web
+
+        async def handle(request):
+            try:
+                body = await request.json()
+            except Exception:
+                body = None
+            self.calls.append({'path': request.path, 'auth': request.headers.get('Authorization', ''), 'body': body})
+            status, data = self.reply
+            return web.json_response(data, status=status)
+
+        app = web.Application()
+        app.router.add_post('/api/ext/lgtbot/message', handle)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        await web.TCPSite(self._runner, '127.0.0.1', self.port).start()
+
+    async def stop(self):
+        if self._runner is not None:
+            await self._runner.cleanup()
 
 
 def free_port() -> int:

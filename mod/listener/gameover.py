@@ -38,10 +38,10 @@ NOT_RECORDED_MARKS = ('游戏结果不记录', '游戏结果写入数据库失�
 ACHIEVEMENT_MARK = '有用户获得新成就'
 
 _ID = r'[0-9A-Za-z_-]+'
-_MENTION = rf'(?:<@!?({_ID})>|<qqbot-at-user\s+id="({_ID})"\s*/?>)'
-_SCORE_RE = re.compile(rf'\[(\d+)号：\s*(?:{_MENTION}|[^\]]*?)\s*\]\s*(-?\d+)')
+MENTION = rf'(?:<@!?({_ID})>|<qqbot-at-user\s+id="({_ID})"\s*/?>)'
+_SCORE_RE = re.compile(rf'\[(\d+)号：\s*(?:{MENTION}|[^\]]*?)\s*\]\s*(-?\d+)')
 _DB_ROW_RE = re.compile(
-    rf'{_MENTION}\s*[：:]\s*\[零和([+-]?\d+)\]\s*\[头名([+-]?\d+)\]\s*\[等级([+-]?\d+(?:\.\d+)?)\]')
+    rf'{MENTION}\s*[：:]\s*\[零和([+-]?\d+)\]\s*\[头名([+-]?\d+)\]\s*\[等级([+-]?\d+(?:\.\d+)?)\]')
 
 
 @dataclass(slots=True)

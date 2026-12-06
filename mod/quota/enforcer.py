@@ -1,11 +1,12 @@
 """额度判定、禁言执行与提示消息。
 
-触发点:
+额度用完只提示,不禁言;加入排位游戏时警告、开局时中断(``quota/guard.py``),同一时段第二次在额度用完后
+开局才禁言(``SENTENCE_AT``),禁言到下一个刷新时刻。本模块的触发点:
   1. 游戏结束同步后(``process_new_matches``):按对局顺序累加本时段局数,找出因这一局打满上限的玩家,
-     在全部排位群禁言到下一个刷新时刻,并在这局所在的群合并发一条提示(多人达标也只发一条)。
-  2. 入群事件(``on_member_join``):新成员本时段已打满上限 → 在该群禁言并提示;退群再入照样禁言,
+     在这局所在的群合并发一条提示(多人达标也只发一条)。已判禁言的玩家又打完一局,说明那个群没禁上,补禁。
+  2. 入群事件(``on_member_join``):已判禁言的玩家加入排位群 → 在该群禁言并提示;退群再入照样禁言,
      每次都按当下重新计算到期时刻。
-  3. 面板手动「检查本时段」与「解除禁言」。
+  3. 面板手动「检查本时段并补禁」与「解除禁言」。
 
 额度只算排位对局里的本周游戏(``quota_filter``;没设本周游戏时所有排位对局都算)。本周游戏按当前配置
 即时生效,不进缓存;非本周游戏的对局照常计入排位统计与 API,只是不消耗额度。
@@ -14,7 +15,7 @@
 RFC3339 绝对时刻,单次最长 30 天,只能禁言普通成员,机器人须是群管理员)。框架的这个接口失败时
 只返回结果不上报,这里把失败写进框架报错记录,对局群的提示里也如实写出谁没禁上、原因是什么。
 
-其他排位群禁言前先确认玩家在群里(对局所在的群不查 —— 玩家刚在这个群打完这一局):先调群成员接口
+其他排位群禁言前先确认玩家在群里(开局所在的群不查 —— 玩家刚在这个群开局):先调群成员接口
 (``GET /v2/groups/{g}/members/{m}``,30 QPM,内测能力,多数机器人没有权限);接口无权限或查询失败时
 改读主框架数据库的群成员记录(本插件机器人与 LGTBot 机器人两边);记录只能证明在群里,都没有记录就
 直接尝试禁言,失败多半是人不在这个群,按「不在群内」记录、不当作错误上报,等他入群时由入群检查补上。
@@ -25,7 +26,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from .. import config, framework, ranking, season
+from .. import config, framework, lgtapi, ranking, season
 from ..store import cache as cache_mod
 from ..store import names as names_mod
 from ..store.idmap import IDMAP
@@ -85,7 +86,7 @@ def _err_code(data) -> str:
     return str(data.get('err_code') or data.get('code') or '')
 
 
-def _err_text(data) -> str:
+def err_text(data) -> str:
     if not isinstance(data, dict):
         return str(data)[:200]
     code = _err_code(data)
@@ -96,13 +97,13 @@ def _err_text(data) -> str:
 # ──────── 成员检查与禁言 ──────────────────────────────────────────────────
 
 def _denied(data) -> bool:
-    return _err_code(data) in _DENIED_CODES or '无接口访问权限' in _err_text(data)
+    return _err_code(data) in _DENIED_CODES or '无接口访问权限' in err_text(data)
 
 
 def _deny_member_api(appid: str, data) -> None:
     """成员接口无权限:今天之内不再调用,次日 0 点(服务器本地时间)之后再试。"""
     _member_api_off[appid] = period_mod.day_range()[1]
-    framework.log.info(f'[排位禁言] 群成员接口无权限 {_err_text(data)}，今天改读主框架的群成员记录')
+    framework.log.info(f'[排位禁言] 群成员接口无权限 {err_text(data)}，今天改读主框架的群成员记录')
 
 
 def member_api_denied(appid: str = '') -> bool:
@@ -131,7 +132,7 @@ async def _membership(bot, appid: str, a_gid: str, b_gid: str, uid: str, b_uid: 
         if _denied(data):
             _deny_member_api(appid, data)
         else:
-            reason = f'成员查询失败 {_err_text(data)}'
+            reason = f'成员查询失败 {err_text(data)}'
     try:
         record = await bot.sender.get_group_record(b_gid)
     except Exception:
@@ -190,10 +191,10 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
             _done(uid, 'muted', note, until)
         elif present is None:
             # 判断不了是否在群时直接试的禁言:失败多半是不在这个群,按不在群内记录,不当作错误上报
-            _done(uid, 'not_member', f'{note}，禁言接口返回 {_err_text(data)}', tried=True)
+            _done(uid, 'not_member', f'{note}，禁言接口返回 {err_text(data)}', tried=True)
         else:
             STATS.incr('mute_failures')
-            msg = _err_text(data)
+            msg = err_text(data)
             _done(uid, 'failed', msg, until)
             framework.report(f'排位禁言失败：{display_name(uid)} 群 {b_gid} {msg}', appid=appid,
                              context={'group_openid': b_gid, 'member_openid': b_uid, 'until': until, 'response': data})
@@ -202,7 +203,7 @@ async def mute_in_group(bot, appid: str, uids: list[str], a_gid: str, *, source:
 
 async def mute_everywhere(bot, appid: str, uids: list[str], *, source: str, origin_group: str = '',
                           roles: dict | None = None) -> dict[str, dict[str, dict]]:
-    """在全部排位群禁言;返回 {uid: {a_gid: 结果}}。对局所在群不做成员检查。"""
+    """在全部排位群禁言;返回 {uid: {a_gid: 结果}}。开局所在群不做成员检查。"""
     out: dict[str, dict[str, dict]] = {uid: {} for uid in uids}
     for a_gid in ranking.resolved():
         res = await mute_in_group(bot, appid, uids, a_gid, source=source,
@@ -215,39 +216,34 @@ async def mute_everywhere(bot, appid: str, uids: list[str], *, source: str, orig
 
 # ──────── 提示消息 ────────────────────────────────────────────────────────
 
-def _gameover_notice(appid: str, uids: list[str], results: dict[str, dict], cfg: dict) -> str:
-    limit = int(cfg['period_limit'])
-    until = period_mod.fmt_clock(period_mod.current(cfg).end)
-    lines = ['⏳ **排位额度已用完**', '']
-    if not cfg['mute_enabled']:
-        lines.append(f'{" ".join(mention(appid, u) for u in uids)} 本时段排位已达 {limit} 局上限，请在 {until} 刷新后再参加排位。')
-        return '\n'.join(lines)
-    muted = [u for u in uids if results.get(u, {}).get('status') == 'muted']
-    if muted:
-        lines.append(f'{" ".join(mention(appid, u) for u in muted)} 本时段排位已达 {limit} 局上限，自动禁言至 {until}（下次刷新）。')
-    for u in uids:
-        r = results.get(u, {})
-        if r.get('status') == 'muted':
-            continue
-        reason = STATUS_TEXT.get(r.get('status', ''), '未禁言')
-        if r.get('status') == 'failed' and r.get('msg'):
-            reason += '：' + r['msg']
-        lines.append(f'{mention(appid, u)} 本时段排位已达 {limit} 局上限（{reason}），请在 {until} 刷新后再参加排位。')
-    return '\n'.join(lines)
+def mentions(appid: str, uids) -> str:
+    return ' '.join(mention(appid, u) for u in uids)
 
 
-def join_notice(appid: str, uid: str, result: dict, q: dict, cfg: dict) -> str:
-    until = period_mod.fmt_clock(q['period'].end)
-    head = f'⏳ {mention(appid, uid)} 本时段排位额度已用完（{q["count"]}/{q["limit"]} 局）'
-    if result.get('status') == 'muted':
-        return f'{head}，已禁言至 {until}（下次刷新）。'
+def mute_reason(result: dict) -> str:
+    """没禁上的原因(给玩家看):状态说明,禁言失败时带上接口返回。"""
     reason = STATUS_TEXT.get(result.get('status', ''), '未禁言')
     if result.get('status') == 'failed' and result.get('msg'):
         reason += '：' + result['msg']
-    return f'{head}（{reason}），请在 {until} 刷新后再参加排位。'
+    return reason
 
 
-async def _send_group(bot, b_gid: str, content: str, *, msg_id: str = '') -> None:
+def _gameover_notice(appid: str, uids: list[str], cfg: dict) -> str:
+    limit = int(cfg['period_limit'])
+    until = period_mod.fmt_clock(period_mod.current(cfg).end)
+    tail = '；期间加入排位游戏并开局，对局会被强制中断' if lgtapi.configured(cfg) else ''
+    return '\n'.join(['⏳ **排位额度已用完**', '', f'{mentions(appid, uids)} 本时段排位已达 {limit} 局上限，请在 {until} 刷新后再参加排位{tail}。'])
+
+
+def join_notice(appid: str, uid: str, result: dict, q: dict) -> str:
+    until = period_mod.fmt_clock(q['period'].end)
+    head = f'⛔ {mention(appid, uid)} 本时段两次在排位额度用完后开局'
+    if result.get('status') == 'muted':
+        return f'{head}，已禁言至 {until}（下次刷新）。'
+    return f'{head}（{mute_reason(result)}），请在 {until} 刷新后再参加排位。'
+
+
+async def send_group(bot, b_gid: str, content: str, *, msg_id: str = '') -> None:
     try:
         await bot.sender.send_to_group(b_gid, content, msg_id=msg_id or None)
     except Exception as e:
@@ -278,9 +274,9 @@ async def process_new_matches(new_matches: list, targets: dict, appid: str, *, s
             if running[x.uid] < limit:
                 continue
             if RECORDS.is_capped(x.uid):
-                # 已达上限却又打了一局:多半是禁言时他还不在这个群,补禁这一个群;
-                # 群主 / 管理员禁不了,管理员在面板上手动解除过的也不再补
-                if RECORDS.group_status(x.uid, m.group) not in ('muted', 'admin', 'unmuted'):
+                # 已判禁言的玩家又打完一局:这个群没禁上(当时不在群里等),补禁这一个群;
+                # 群主 / 管理员禁不了,管理员手动解除过的不再补
+                if RECORDS.is_sentenced(x.uid) and not RECORDS.pardoned(x.uid) and RECORDS.group_status(x.uid, m.group) not in ('muted', 'admin'):
                     again.setdefault(m.id, []).append(x.uid)
                 continue
             RECORDS.mark_capped(x.uid, running[x.uid], m.id, source)
@@ -288,24 +284,20 @@ async def process_new_matches(new_matches: list, targets: dict, appid: str, *, s
     summary['capped'] = sum(len(v) for v in newly.values())
     if not newly and not again:
         return summary
+    for mid, uids in newly.items():
+        framework.log.info(f'[排位额度] 对局 #{mid} 后用完额度：{"、".join(display_name(u) for u in uids)}')
     appid = listener_appid(appid)
     bot = framework.get_bot(appid)
     if bot is None:
-        framework.log.warning(f'[排位禁言] 找不到本插件机器人（appid={appid or "未知"}），本次达上限玩家未禁言')
+        framework.log.warning(f'[排位额度] 找不到本插件机器人（appid={appid or "未知"}），本次不发提示、不补禁')
         return summary
     by_id = {m.id: m for m in in_period}
     for mid, uids in again.items():
         await mute_in_group(bot, appid, uids, by_id[mid].group, source=source, check_membership=False)
     for mid, uids in newly.items():
-        m = by_id[mid]
         target = targets.get(mid)
-        roles = getattr(target, 'roles', None) if target is not None else None
-        results = await mute_everywhere(bot, appid, uids, source=source, origin_group=m.group, roles=roles)
-        names = '、'.join(display_name(u) for u in uids)
-        framework.log.info(f'[排位禁言] 对局 #{mid} 后达到上限：{names}')
-        if cfg['notice_enabled'] and target is not None:
-            origin = {u: results[u].get(m.group, {}) for u in uids}
-            await _send_group(bot, target.b_gid, _gameover_notice(appid, uids, origin, cfg), msg_id=target.message_id)
+        if target is not None:
+            await send_group(bot, target.b_gid, _gameover_notice(appid, uids, cfg), msg_id=target.message_id)
     return summary
 
 
@@ -343,27 +335,24 @@ async def on_member_join(event) -> None:
         return
     IDMAP.learn_user(appid, b_uid, union)
     q = quota_of(union, cfg)
-    if not q['capped'] or bot is None:
-        return
     RECORDS.ensure_period(q['period'].key)
-    RECORDS.mark_capped(union, q['count'], None, 'join')
+    if not RECORDS.is_sentenced(union) or RECORDS.pardoned(union) or bot is None:
+        return
     res = await mute_in_group(bot, appid, [union], a_gid, source='join', check_membership=False)
     STATS.incr('join_checks_capped')
-    framework.log.info(f'[入群检查] {display_name(union)} 本时段已打满 {q["count"]} 局，入群即禁言')
-    if cfg['notice_enabled']:
-        content = join_notice(appid, union, res.get(union, {}), q, cfg)
-        try:
-            await event.reply(content)
-        except Exception as e:
-            framework.log.warning(f'发送入群额度提示失败: {e}')
+    framework.log.info(f'[入群检查] {display_name(union)} 本时段已判禁言，入群即禁言')
+    try:
+        await event.reply(join_notice(appid, union, res.get(union, {}), q))
+    except Exception as e:
+        framework.log.warning(f'发送入群禁言提示失败: {e}')
 
 
 # ──────── 触发点 3:面板手动 ───────────────────────────────────────────────
 
 async def enforce_period(appid: str = '') -> dict:
-    """把本时段已打满上限、但还没在某个排位群禁言上的玩家逐一补禁(全部群都做成员检查)。
+    """把本时段已判禁言、但还没在某个排位群禁言上的玩家逐一补禁(全部群都做成员检查)。
 
-    管理员在面板上手动解除过的(unmuted)不再补禁,尊重人工处理。
+    管理员在面板上手动解除过的不再补禁,尊重人工处理。
     """
     cfg = config.get()
     if not season.is_open(cfg):
@@ -374,18 +363,15 @@ async def enforce_period(appid: str = '') -> dict:
     bot = framework.get_bot(appid)
     if bot is None:
         return {'ok': False, 'msg': '找不到本插件机器人，无法禁言'}
-    limit = int(cfg['period_limit'])
-    counts = cache_mod.counts_between(cache_mod.current(), p.start_ts, p.end_ts, quota_filter(cfg))
-    capped = [u for u, n in counts.items() if n >= limit]
+    sentenced = [u for u in RECORDS.capped if RECORDS.is_sentenced(u) and not RECORDS.pardoned(u)]
     done = 0
-    for uid in capped:
-        RECORDS.mark_capped(uid, counts[uid], None, 'manual')
+    for uid in sentenced:
         for a_gid in ranking.resolved(cfg):
-            if RECORDS.group_status(uid, a_gid) in ('muted', 'admin', 'unmuted'):
+            if RECORDS.group_status(uid, a_gid) in ('muted', 'admin'):
                 continue
             await mute_in_group(bot, appid, [uid], a_gid, source='manual')
             done += 1
-    return {'ok': True, 'msg': f'本时段达上限 {len(capped)} 人，补做禁言 {done} 次'}
+    return {'ok': True, 'msg': f'本时段判禁言 {len(sentenced)} 人，补做禁言 {done} 次'}
 
 
 async def unmute(uid: str, appid: str = '') -> dict:
@@ -408,8 +394,8 @@ async def unmute(uid: str, appid: str = '') -> dict:
             done += 1
             RECORDS.set_group(uid, a_gid, status='unmuted', b_gid=b_gid, source='manual', name=display_name(uid))
         else:
-            failed.append(_err_text(data))
-            framework.report(f'解除禁言失败：{display_name(uid)} 群 {b_gid} {_err_text(data)}', appid=appid)
+            failed.append(err_text(data))
+            framework.report(f'解除禁言失败：{display_name(uid)} 群 {b_gid} {err_text(data)}', appid=appid)
     if failed:
         return {'ok': False, 'msg': f'解除 {done} 个群，失败 {len(failed)} 个：{failed[0]}'}
     return {'ok': True, 'msg': f'已在 {done} 个群解除禁言'}

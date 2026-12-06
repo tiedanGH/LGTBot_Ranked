@@ -5,13 +5,15 @@
 首次运行没有这个值时以当时的最大 id 为基线,不追溯插件安装前的对局。
 
 ``closed_since`` / ``closed_windows`` 是排位赛总开关关闭的时段(见 season.py),缓存按它过滤。
+``at_all`` 是最近一次刷新 @全体 的批次与各群结果(批次标识用来防重复发送,重启后也不会再发一遍);
+``lgtapi_last`` 是最近一次调用 LGTBot 消息 API 的结果。
 """
 
 from __future__ import annotations
 
 from .. import jsonstore, paths
 
-_PERSIST_KEYS = ('last_processed', 'listener_appid', 'last_sync', 'last_gameover', 'last_union_seen', 'closed_since', 'closed_windows')
+_PERSIST_KEYS = ('last_processed', 'listener_appid', 'last_sync', 'last_gameover', 'last_union_seen', 'closed_since', 'closed_windows', 'at_all', 'lgtapi_last')
 
 
 def _windows(value) -> list:
@@ -31,6 +33,8 @@ class Runtime:
         self.last_union_seen: float = 0.0
         self.closed_since: float | None = None      # 排位赛关闭的时刻(开着时为 None)
         self.closed_windows: list = []              # 已结束的关闭时段 [[起, 止], ...]
+        self.at_all: dict = {}              # 最近一次刷新 @全体:{key, ts, results: {群: {ok, msg}}}
+        self.lgtapi_last: dict = {}         # 最近一次调用 LGTBot 消息 API:{ts, ok, msg, content, group}
         self.snapshot: dict = {}            # 最近一次复制的 lgtbot.db 信息
         self.api: dict = {}                 # API 服务器状态(running / host / port / error)
         self.hook_registered: bool = False
@@ -48,6 +52,8 @@ class Runtime:
         cs = data.get('closed_since')
         self.closed_since = float(cs) if isinstance(cs, (int, float)) else None
         self.closed_windows = _windows(data.get('closed_windows'))
+        self.at_all = data.get('at_all') if isinstance(data.get('at_all'), dict) else {}
+        self.lgtapi_last = data.get('lgtapi_last') if isinstance(data.get('lgtapi_last'), dict) else {}
         self.dirty = False
 
     def save(self, force: bool = False) -> None:

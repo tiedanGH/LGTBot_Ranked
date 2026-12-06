@@ -1,15 +1,15 @@
-"""「禁言管理」标签:额度设置摘要、本时段达上限玩家及各群禁言结果、禁言操作日志。"""
+"""「禁言管理」标签:额度设置摘要、本时段达上限玩家(开局中断次数、各群禁言结果)、中断与禁言日志。"""
 
 from __future__ import annotations
 
-from ... import config
+from ... import config, lgtapi
 from ...quota import period as period_mod
-from ...quota.records import RECORDS, STATUS_TEXT
+from ...quota.records import RECORDS, SENTENCE_AT, STATUS_TEXT
 from ...store import cache as cache_mod
 from .common import group_name, iso, player_info
 
 _LOG_LIMIT = 200
-_SOURCE_TEXT = {'gameover': '对局结束', 'catchup': '补检', 'join': '入群', 'manual': '手动'}
+_SOURCE_TEXT = {'gameover': '对局结束', 'catchup': '补检', 'join': '入群', 'manual': '手动', 'start': '开局中断'}
 
 
 def data() -> dict:
@@ -27,7 +27,8 @@ def data() -> dict:
                            'until': g.get('until', ''), 'msg': g.get('msg', ''), 'time': iso(g.get('at'))})
         info.update({'count': counts.get(uid, entry.get('count', 0)), 'time': iso(entry.get('at')),
                      'source': _SOURCE_TEXT.get(entry.get('source', ''), entry.get('source', '')),
-                     'match_id': entry.get('match_id'), 'groups': groups})
+                     'match_id': entry.get('match_id'), 'groups': groups,
+                     'interrupts': RECORDS.interrupts(uid), 'sentenced': RECORDS.is_sentenced(uid)})
         capped.append(info)
     capped.sort(key=lambda r: r['time'], reverse=True)
     log = []
@@ -41,7 +42,7 @@ def data() -> dict:
     over = sum(1 for n in counts.values() if n >= int(cfg['period_limit']))
     return {
         'settings': {'limit': cfg['period_limit'], 'hours': cfg['refresh_hours'],
-                     'mute_enabled': cfg['mute_enabled'], 'notice_enabled': cfg['notice_enabled']},
+                     'mute_enabled': cfg['mute_enabled'], 'interrupt': lgtapi.configured(cfg), 'sentence_at': SENTENCE_AT},
         'period': {'key': p.key, 'start': iso(p.start_ts), 'end': iso(p.end_ts),
                    'until': period_mod.fmt_clock(p.end), 'end_ts': p.end_ts},
         'over_limit': over,

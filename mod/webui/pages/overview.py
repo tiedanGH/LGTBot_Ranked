@@ -5,18 +5,42 @@ from __future__ import annotations
 import os
 import time
 
-from ... import config, framework, paths, ranking, season, sync
+from ... import config, framework, lgtapi, paths, ranking, season, sync
 from ...quota import enforcer
 from ...quota import period as period_mod
 from ...store import cache as cache_mod
 from ...store import names as names_mod
 from ...store.idmap import IDMAP
 from ...store.runtime import RUNTIME
-from .common import iso
+from .common import group_name, iso
 
 
 def _check(level: str, title: str, detail: str) -> dict:
     return {'level': level, 'title': title, 'detail': detail}
+
+
+def _lgtapi_check(cfg: dict) -> dict:
+    if not lgtapi.configured(cfg):
+        return _check('warn', 'LGTBot 消息 API', '未配置 token：排位群开了不许开的游戏只提醒不中断，额度用完的玩家开局也中断不了')
+    last = RUNTIME.lgtapi_last or {}
+    head = f'{lgtapi.base_url(cfg)}{lgtapi.PATH}'
+    if last.get('ts') and not last.get('ok'):
+        return _check('warn', 'LGTBot 消息 API', f'{head}；最近一次调用失败（{iso(last["ts"])}）：{last.get("msg", "")}')
+    tail = f'最近一次调用成功（{iso(last["ts"])}）' if last.get('ts') else '还没有调用过'
+    return _check('ok', 'LGTBot 消息 API', f'{head}；{tail}；token 绑定的用户须是 LGTBot 超级管理员')
+
+
+def _at_all_check(cfg: dict) -> dict:
+    head = f'每天 {period_mod.last_point(cfg).strftime("%H:%M")} 在全部排位群 @全体成员'
+    last = RUNTIME.at_all or {}
+    results = last.get('results') or {}
+    if not last.get('ts'):
+        return _check('ok', '刷新提醒 @全体', f'{head}；还没有发送过（需要本插件机器人是群管理员，并且群里开了主动消息）')
+    fails = {g: r for g, r in results.items() if not r.get('ok')}
+    if fails:
+        detail = '；'.join(f'{group_name(g) or g}：{r.get("msg", "")}' for g, r in fails.items())
+        return _check('warn', '刷新提醒 @全体', f'{head}；{iso(last["ts"])} 有 {len(fails)} 个群没发出：{detail}')
+    return _check('ok', '刷新提醒 @全体', f'{head}；{iso(last["ts"])} 已发送到 {len(results)} 个群')
 
 
 def data() -> dict:
@@ -25,7 +49,7 @@ def data() -> dict:
     n = names_mod.current()
     checks = []
     if not season.is_open(cfg):
-        checks.append(_check('warn', '排位赛', f'已关闭（{iso(RUNTIME.closed_since)} 起）：之后结束的对局不再记录，不禁言、不发提醒，/排位 回复排位赛已结束'))
+        checks.append(_check('warn', '排位赛', f'已关闭（{iso(RUNTIME.closed_since)} 起）：之后结束的对局不再记录，不中断、不禁言、不发提醒，/排位 回复排位赛已结束'))
 
     checks.append(_check('ok' if RUNTIME.hook_registered else 'err', '消息监听',
                          '已挂到框架 before_event 钩子，在「屏蔽其他机器人」过滤之前读取消息'
@@ -62,7 +86,7 @@ def data() -> dict:
     checks.append(_check('ok' if groups else 'err', '排位群', f'已配置 {len(groups)} 个' if groups else '未配置排位群'))
 
     games = cfg['ranking_games']
-    checks.append(_check('ok' if games else 'err', '比赛游戏', f'{len(games)} 个：{"、".join(games)}' if games else '未设置比赛游戏，排位群的对局全部不计入排位赛，也不消耗额度'))
+    checks.append(_check('ok' if games else 'err', '比赛游戏', f'{len(games)} 个：{"、".join(games)}' if games else '未设置比赛游戏，排位群的对局全部不计入排位赛，也不消耗额度；排位群开的房间只提醒、不中断'))
     weekly = cfg['weekly_games']
     stray = [g for g in weekly if config.game_key(g) not in config.game_keys(cfg)]
     if not weekly:
@@ -73,6 +97,9 @@ def data() -> dict:
         checks.append(_check('ok', '本周游戏', f'{len(weekly)} 个：{"、".join(weekly)}；其他比赛游戏不消耗额度，API 照常返回'))
     start = cfg['ranked_start']
     checks.append(_check('ok', '排位赛开始时间', f'{start} 起，之前结束的对局不计入' if start else '未设置，统计排位群全部对局'))
+    checks.append(_lgtapi_check(cfg))
+    if cfg['at_all_enabled']:
+        checks.append(_at_all_check(cfg))
 
     db_path = paths.resolve(cfg['lgtbot_db_path'])
     if os.path.isfile(db_path):

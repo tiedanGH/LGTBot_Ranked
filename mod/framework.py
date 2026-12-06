@@ -1,7 +1,7 @@
 """主框架访问门面。
 
 本插件对 ``core.*`` 的运行期依赖集中在这里:取 Application / BotInstance、插件机器人绑定、
-机器人设置、HookManager、日志与错误上报。其余模块只 import 本模块,单测整体替换它即可脱离框架。
+机器人设置、主框架端口、HookManager、日志与错误上报。其余模块只 import 本模块,单测整体替换它即可脱离框架。
 """
 
 from __future__ import annotations
@@ -80,6 +80,15 @@ def bot_setting(appid, key, default=None):
     try:
         from core.base.config import cfg
         return cfg.get_bot_setting(str(appid), key, default)
+    except Exception:
+        return default
+
+
+def server_port(default: int = 5200) -> int:
+    """主框架的 HTTP 端口(面板、QQ webhook 与 LGTBot 的外部消息 API 共用)。"""
+    try:
+        from core.base.config import cfg
+        return int(cfg.get('settings', 'server.port', default) or default)
     except Exception:
         return default
 

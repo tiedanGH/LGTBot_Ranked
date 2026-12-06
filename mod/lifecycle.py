@@ -1,4 +1,5 @@
-"""启停编排:载入配置与持久数据 → 挂监听钩子 → 注册面板 → 启动 API 服务器 → 后台任务 → 首次同步。
+"""启停编排:载入配置与持久数据 → 挂监听钩子 → 注册面板 → 启动 API 服务器 → 后台任务(落盘、配置轮询、
+检查更新、刷新 @全体) → 首次同步。
 
 热重载时框架先调 on_unload(``stop``)再载入新代码(``start``):钩子按 owner 摘挂、API 服务器先关后开、
 后台任务取消、持久数据强制落盘,新旧代码不会同时生效。
@@ -12,6 +13,7 @@ from . import config, framework, season, sync
 from .api import server as api_server
 from .listener import hook
 from .ops import updater
+from .quota import atall
 from .quota.records import RECORDS
 from .store.idmap import IDMAP
 from .store.runtime import RUNTIME
@@ -85,6 +87,7 @@ async def start() -> None:
     _tasks.append(loop.create_task(_flush_loop()))
     _tasks.append(loop.create_task(_config_loop()))
     _tasks.append(loop.create_task(_update_check_later()))
+    _tasks.append(loop.create_task(atall.loop()))
     sync.SYNC.spawn(sync.SYNC.run('startup', full=True))
     cfg = config.get()
     framework.log.info(f'LGTBot 排位赛已加载：排位群 {len(cfg["ranking_groups"])} 个，'

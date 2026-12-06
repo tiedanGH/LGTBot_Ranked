@@ -75,5 +75,6 @@ def data() -> dict:
         'seen_groups': seen_groups[:100],
         'seen_games': seen_games,
         'db': {'resolved': db_path, 'exists': os.path.isfile(db_path)},
+        'lgtapi_default': f'http://127.0.0.1:{framework.server_port()}',
         'framework_root': paths.FRAMEWORK_ROOT,
     }
