@@ -5,7 +5,7 @@
     ['gameovers_recorded', '其中写入数据库'], ['mutes', '禁言成功'], ['mute_failures', '禁言失败'],
     ['join_checks_capped', '入群即禁言'], ['commands', '玩家查询指令'], ['game_warnings', '房间提醒与中断说明'],
     ['room_interrupts', '中断不许开的房间'], ['start_interrupts', '中断额度用完的开局'], ['interrupt_failures', '中断失败'],
-    ['join_warnings', '额度用完加入警告'], ['at_all_sent', '刷新 @全体'],
+    ['join_warnings', '额度用完加入警告'], ['at_all_sent', '刷新 @全体'], ['rematch_notices', '同对手连战提醒'],
   ];
 
   async function load() {

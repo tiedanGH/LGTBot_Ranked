@@ -249,6 +249,24 @@ ck.eq(RUNTIME.closed_windows, [[100.0, 300.0]], '关闭时段写盘后能读回'
 ck.eq([m.id for m in cache.load_full(fdb, frozenset({'GA1'}), ('游戏甲', 'lie'), 0.0, ((t0 - 1, t0 + 1),)).ranked], [4], '排位赛关闭时段里结束的对局不计入')
 RUNTIME.closed_windows = []
 
+print('[同对手连战]')
+rematch = env.m('quota.rematch')
+d0, d1 = period.day_range_of(datetime(2026, 3, 10).date())
+
+
+def duel_match(mid, ts, *uids, game='游戏甲'):
+    return cache.Match(mid, game, '', ts, 'GA1', 1, tuple(cache.PlayerResult(u, 1, 1, 0, 0, 0.0) for u in uids))
+
+
+rc = cache.Cache(ranked=[duel_match(1, d0 - 60, 'UA', 'UB'), duel_match(2, d0 + 10, 'UB', 'UA'), duel_match(3, d0 + 20, 'UA'), duel_match(4, d0 + 30, 'UA', 'UB', 'UC'), duel_match(5, d0 + 40, 'UA', 'UC'), duel_match(6, d0 + 50, 'UA', 'UB', game='游戏乙'), duel_match(7, d1 + 10, 'UA', 'UB')])
+keep_all = lambda m: True  # noqa: E731
+ck.eq(rematch.pair_of(rc.ranked[1]), frozenset({'UA', 'UB'}), '双人对局取两名玩家，不分先后')
+ck.check(rematch.pair_of(rc.ranked[2]) is None and rematch.pair_of(rc.ranked[3]) is None, '人机局（库里只记一名玩家）与三人局不算双人对局')
+ck.eq(rematch.times_today(rc, rc.ranked[1], keep_all), 1, '0 点前的同对手对局不算，之后的对局也不算')
+ck.eq(rematch.times_today(rc, rc.ranked[5], keep_all), 2, '当天同一对玩家的第 2 局，换对手与多人局不算')
+ck.eq(rematch.times_today(rc, rc.ranked[5], lambda m: m.game == '游戏乙'), 1, '只数消耗额度的对局')
+ck.eq(rematch.times_today(rc, rc.ranked[6], keep_all), 1, '过了 0 点重新计数')
+
 ck.check(os.path.normpath(env.plugin_dir) != os.path.normpath(_env.WORKSPACE)
          or not os.path.exists(os.path.join(env.plugin_dir, 'data')), '工作区没有生成 data/')
 ck.done()

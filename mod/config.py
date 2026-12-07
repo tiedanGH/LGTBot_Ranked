@@ -31,7 +31,7 @@ class Field:
 
 FIELDS: tuple[Field, ...] = (
     Field('ranked_enabled', True, 'bool', '排位赛总开关', '关闭即结束排位赛：之后的对局不再记录，不中断、不禁言、不发提醒，/排位 回复排位赛已结束'),
-    Field('site_url', 'https://tiedan.site/pages/match/2026/lgtbot-s0/', 'url', '排位赛官网', '/排位 回复下方的跳转按钮；留空则不附按钮'),
+    Field('site_url', 'https://tiedan.site/pages/match/2026/lgtbot-s0/', 'url', '排位赛官网', '/排位 回复、额度用完提示、同对手连战提醒与刷新 @全体 下方的跳转按钮；留空则不附按钮'),
     Field('lgtbot_appid', '', 'appid', 'LGTBot 机器人 appid', '读取它在主框架里的用户库（昵称 / 群名 / 群成员），生成头像链接'),
     Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径'),
     Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid', 'LGTBot 机器人在【本插件机器人】视角下的 openid'),

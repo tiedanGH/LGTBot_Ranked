@@ -3,7 +3,8 @@
 额度用完只提示,不禁言;加入排位游戏时警告、开局时中断(``quota/guard.py``),同一时段第二次在额度用完后
 开局才禁言(``SENTENCE_AT``),禁言到下一个刷新时刻。本模块的触发点:
   1. 游戏结束同步后(``process_new_matches``):按对局顺序累加本时段局数,找出因这一局打满上限的玩家,
-     在这局所在的群合并发一条提示(多人达标也只发一条)。已判禁言的玩家又打完一局,说明那个群没禁上,补禁。
+     在这局所在的群合并发一条提示(多人达标也只发一条,附排位赛官网按钮)。已判禁言的玩家又打完一局,
+     说明那个群没禁上,补禁。
   2. 入群事件(``on_member_join``):已判禁言的玩家加入排位群 → 在该群禁言并提示;退群再入照样禁言,
      每次都按当下重新计算到期时刻。
   3. 面板手动「检查本时段并补禁」与「解除禁言」。
@@ -26,7 +27,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 
-from .. import config, framework, lgtapi, ranking, season
+from .. import config, framework, ranking, season
 from ..store import cache as cache_mod
 from ..store import names as names_mod
 from ..store.idmap import IDMAP
@@ -220,6 +221,15 @@ def mentions(appid: str, uids) -> str:
     return ' '.join(mention(appid, u) for u in uids)
 
 
+def site_buttons(cfg: dict | None = None) -> list | None:
+    """消息下方的「🏆 排位赛数据查询」按钮,跳转到配置的排位赛官网(框架按钮的 link 即跳转链接);没配网址时不附。
+
+    「/排位」回复、额度用完提示、同对手连战提醒与刷新 @全体 共用。
+    """
+    url = (cfg or config.get())['site_url']
+    return [[{'text': '🏆 排位赛数据查询', 'link': url}]] if url else None
+
+
 def mute_reason(result: dict) -> str:
     """没禁上的原因(给玩家看):状态说明,禁言失败时带上接口返回。"""
     reason = STATUS_TEXT.get(result.get('status', ''), '未禁言')
@@ -231,8 +241,7 @@ def mute_reason(result: dict) -> str:
 def _gameover_notice(appid: str, uids: list[str], cfg: dict) -> str:
     limit = int(cfg['period_limit'])
     until = period_mod.fmt_clock(period_mod.current(cfg).end)
-    tail = '；期间加入排位游戏并开局，对局会被强制中断' if lgtapi.configured(cfg) else ''
-    return '\n'.join(['⏳ **排位额度已用完**', '', f'{mentions(appid, uids)} 本时段排位已达 {limit} 局上限，请在 {until} 刷新后再参加排位{tail}。'])
+    return '\n'.join(['⏳ **排位额度已用完**', '', f'{mentions(appid, uids)} 本时段排位已达 {limit} 局上限，请在 {until} 刷新后再参加排位。'])
 
 
 def join_notice(appid: str, uid: str, result: dict, q: dict) -> str:
@@ -243,9 +252,9 @@ def join_notice(appid: str, uid: str, result: dict, q: dict) -> str:
     return f'{head}（{mute_reason(result)}），请在 {until} 刷新后再参加排位。'
 
 
-async def send_group(bot, b_gid: str, content: str, *, msg_id: str = '') -> None:
+async def send_group(bot, b_gid: str, content: str, *, msg_id: str = '', buttons: list | None = None) -> None:
     try:
-        await bot.sender.send_to_group(b_gid, content, msg_id=msg_id or None)
+        await bot.sender.send_to_group(b_gid, content, msg_id=msg_id or None, buttons=buttons)
     except Exception as e:
         framework.log.warning(f'发送额度提示失败 ({b_gid}): {e}')
 
@@ -297,7 +306,7 @@ async def process_new_matches(new_matches: list, targets: dict, appid: str, *, s
     for mid, uids in newly.items():
         target = targets.get(mid)
         if target is not None:
-            await send_group(bot, target.b_gid, _gameover_notice(appid, uids, cfg), msg_id=target.message_id)
+            await send_group(bot, target.b_gid, _gameover_notice(appid, uids, cfg), msg_id=target.message_id, buttons=site_buttons(cfg))
     return summary
 
 

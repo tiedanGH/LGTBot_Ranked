@@ -1,4 +1,4 @@
-"""同步编排:复制 lgtbot.db → 刷新对局缓存 → 刷新昵称 → 配对学习映射 → 额度检查。
+"""同步编排:复制 lgtbot.db → 刷新对局缓存 → 刷新昵称 → 配对学习映射 → 额度检查 → 同对手连战提醒。
 
 触发:收到游戏结束消息(防抖合并同时结束的多局)、插件启动、配置变更、面板手动。同一时刻只跑一个同步;
 复制与查询放进工作线程,不卡事件循环。lgtbot.db 只在游戏结束时变化,平时没有任何读库动作。
@@ -17,7 +17,7 @@ import time
 
 from . import config, framework, paths, ranking, season
 from .listener import gameover
-from .quota import enforcer
+from .quota import enforcer, rematch
 from .store import cache as cache_mod
 from .store import names as names_mod
 from .store import snapshot
@@ -140,6 +140,10 @@ class Syncer:
             summary = await enforcer.process_new_matches(ranked, targets, RUNTIME.listener_appid,
                                                          source='gameover' if targets else 'catchup')
             result['capped'] = summary.get('capped', 0)
+            try:
+                await rematch.remind(ranked, targets, RUNTIME.listener_appid)
+            except Exception as e:      # 附带的提醒出错不影响处理进度
+                framework.log.warning(f'[连战提醒] 检查 / 发送出错: {e}')
         if new.max_id != last:
             # 库被删改导致最大 id 变小时也跟着改,否则之后 id 较小的新对局会被当成已处理
             RUNTIME.touch(last_processed=new.max_id)

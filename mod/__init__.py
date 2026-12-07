@@ -15,7 +15,7 @@
     store/      数据:snapshot(复制 lgtbot.db)/ cache(对局缓存)/ names(主框架昵称与群名)
                      / idmap(union ↔ 本插件机器人 openid)/ stats(运行统计)/ runtime(运行状态)
     quota/      额度:period(刷新时段)/ records(本时段额度用完记录、开局中断次数与禁言日志)/ enforcer(额度判定、禁言与提示)
-                     / guard(加入警告、开局中断与二次开局禁言)/ atall(刷新时 @全体)
+                     / guard(加入警告、开局中断与二次开局禁言)/ atall(刷新时 @全体)/ rematch(同对手连战提醒)
     api/        外部查询 API:server(独立 HTTP 服务器)/ payload(返回数据)+ README.md / example_response.json
     webui/      Web 面板:main(页面与路由注册)/ pages/(各标签数据)/ templates/
 """

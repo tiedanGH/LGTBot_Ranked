@@ -52,6 +52,7 @@ sender.unions = {PB[9]: PA[9]}
 cfg = config.get()
 p = period.current(cfg)
 base = max(p.start_ts + 5, time.time() - 600)
+_env.insert_match(env.lgtbot_db, '游戏乙', GA1, [(PA[5], 9, 7, 7, 0.7), (PA[6], 1, -7, -7, -0.7)], ts=period.day_range()[0] - 60)      # 昨天的对局(连战提醒不算);和真库一样越早的对局 id 越小
 for k in range(4):
     _env.insert_match(env.lgtbot_db, '游戏甲', GA1, [(PA[1], 10 + k, 1, 1, 0.1), (PA[3], 5, -1, -1, -0.1)], ts=base + k)
 _env.insert_match(env.lgtbot_db, '游戏乙', GA2, [(PA[2], 3, 0, 0, 0.0), (PA[3], 3, 0, 0, 0.0)], ts=base + 5)
@@ -88,7 +89,7 @@ async def main():
     last = await wait_sync(t0)
     print('[启动与基线]')
     ck.eq(last.get('error'), '', f'首次同步成功 {last}')
-    ck.eq(RUNTIME.last_processed, 6, '首次运行以最大对局 id 为基线')
+    ck.eq(RUNTIME.last_processed, 7, '首次运行以最大对局 id 为基线')
     ck.eq(len(sender.mutes), 0, '基线不追溯禁言')
     ck.check(env.hooks.has('before_event'), '已挂 before_event 钩子')
 
@@ -121,8 +122,10 @@ async def main():
     ck.eq((note.get('group'), note.get('msg_id')), (GB1, 'MSG-GO-1'), '提示回复到游戏结束消息')
     content = note.get('content') or ''
     ck.check(content.startswith('⏳ **排位额度已用完**') and f'<@{PB[1]}> 本时段排位已达 5 局上限，请在 ' in content and '禁言' not in content, f'提示内容 {note}')
-    ck.check('强制中断' not in content, '没配消息 API 时不说会中断')
+    ck.check('强制中断' not in content, '额度用完提示不提中断')
     ck.check(f'<@{PB[2]}>' not in content, '未达上限的玩家不出现在提示里')
+    ck.eq(note.get('buttons'), [[{'text': '🏆 排位赛数据查询', 'link': config.get()['site_url']}]], '额度用完提示附排位赛官网按钮')
+    ck.check(not any(s['content'].startswith('⚔️') for s in sender.sent), '两人今天第一次对战不发连战提醒')
     ck.eq(STATS.get('mutes'), 0, '没有禁言')
 
     print('[监听过滤]')
@@ -276,13 +279,51 @@ async def main():
     config.save({'period_limit': 1})
     mid2, ordered2 = _env.insert_match(env.lgtbot_db, '游戏丙', GA1, [(PA[3], 8, 2, 2, 0.5), (PA[4], 2, -2, -2, -0.5)],
                                        ts=time.time())
-    prev = RUNTIME.last_sync.get('ts', 0)
+    prev, n_sent = RUNTIME.last_sync.get('ts', 0), len(sender.sent)
     await feed(gameover_event(ordered2, GB1, GA1, 'MSG-GO-2'))
     await wait_sync(prev)
-    content = sender.sent[-1]['content'] if sender.sent else ''
-    ck.check(sender.sent and sender.sent[-1]['msg_id'] == 'MSG-GO-2', '第二局也回复提示')
+    notes = sender.sent[n_sent:]
+    ck.eq([s['msg_id'] for s in notes], ['MSG-GO-2', 'MSG-GO-2'], '额度提示与连战提醒都回复到这局的游戏结束消息')
+    content = notes[0]['content'] if notes else ''
     ck.check(f'<@{PB[3]}> <@{PB[4]}> 本时段排位已达 1 局上限' in content, f'同一局多人用完额度合并成一行 {content!r}')
+    ck.eq(notes[1]['content'] if len(notes) > 1 else '', f'⚔️ **同对手连战提醒**\n\n<@{PB[3]}> <@{PB[4]}> 今日双方已对战 2 场，第 3 把后排位赛分数会开始递减。', '补算进排位的那局也算今天的对战；先发额度提示再发连战提醒')
     ck.eq(len(sender.mute_calls), 0, '仍然不禁言')
+
+    print('[同对手连战提醒]')
+    config.save({'period_limit': 50})
+    site_btn = [[{'text': '🏆 排位赛数据查询', 'link': config.get()['site_url']}]]
+    ck.check(any(m.ts < period.day_range()[0] and {x.uid for x in m.players} == {PA[5], PA[6]} for m in cache_mod.current().ranked), '两人 0 点前的对局在排位缓存里')
+
+    async def finish(game, players, msg_id, b_gid=GB1, a_gid=GA1):
+        """在排位群结束一局(写库 + 游戏结束消息),返回回复到这条消息的提示。"""
+        _mid, ordered_ = _env.insert_match(env.lgtbot_db, game, a_gid, players, ts=time.time())
+        prev_ts, n = RUNTIME.last_sync.get('ts', 0), len(sender.sent)
+        await feed(gameover_event(ordered_, b_gid, a_gid, msg_id))
+        await wait_sync(prev_ts)
+        return [s for s in sender.sent[n:] if s['msg_id'] == msg_id]
+
+    def duel(w, l, s=1):
+        return [(PA[w], 9, s, s, 0.1 * s), (PA[l], 1, -s, -s, -0.1 * s)]
+
+    def rematch_text(a, b, n):
+        return f'⚔️ **同对手连战提醒**\n\n<@{PB[a]}> <@{PB[b]}> 今日双方已对战 {n} 场，第 3 把后排位赛分数会开始递减。'
+
+    ck.eq(await finish('游戏乙', duel(5, 6), 'MSG-RM-1'), [], '两人今天第一场不提醒（0 点前的对局不算）')
+    notes = await finish('游戏甲', duel(6, 5), 'MSG-RM-2')
+    ck.eq([(s['group'], s['content'], s['buttons']) for s in notes], [(GB1, rematch_text(6, 5, 2), site_btn)], '今天第二场（换了游戏也算）：回复游戏结束消息，@ 双方提醒已对战场数与分数递减，附官网按钮')
+    ck.eq(await finish('游戏乙', [(PA[5], 9, 2, 2, 0.2), (PA[6], 5, 0, 0, 0.0), (PA[7], 1, -2, -2, -0.2)], 'MSG-RM-3'), [], '三人对局不提醒')
+    notes = await finish('游戏乙', duel(5, 6, 2), 'MSG-RM-4', b_gid=GB2, a_gid=GA2)
+    ck.eq([(s['group'], s['content']) for s in notes], [(GB2, rematch_text(5, 6, 3))], '全部排位群合计；三人对局不算两人的对战')
+    ck.eq(await finish('游戏乙', duel(5, 7, 3), 'MSG-RM-5'), [], '换了对手重新计数')
+    config.save({'weekly_games': ['游戏乙']})
+    ck.eq(await finish('游戏甲', duel(5, 6, 4), 'MSG-RM-6'), [], '设了本周游戏时非本周游戏的对局不提醒')
+    notes = await finish('游戏乙', duel(6, 5, 5), 'MSG-RM-7')
+    ck.eq([s['content'] for s in notes], [rematch_text(6, 5, 3)], '设了本周游戏时只数本周游戏的对局')
+    config.save({'weekly_games': [], 'site_url': ''})
+    notes = await finish('游戏乙', duel(5, 6, 6), 'MSG-RM-8')
+    ck.eq([(s['content'], s['buttons']) for s in notes], [(rematch_text(5, 6, 6), None)], '官网留空时不附按钮')
+    config.save({'site_url': site_btn[0][0]['link']})
+    ck.eq(STATS.get('rematch_notices'), 5, '连战提醒计数')
 
     print('[面板动作]')
     res = await enforcer.enforce_period()

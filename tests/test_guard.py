@@ -307,6 +307,7 @@ async def main():
     sent = sender.sent[n_sent:]
     ck.eq([(s['group'], s['msg_type'], s['msg_id']) for s in sent], [(GB1, 2, None)], '只在机器人是管理员并开了主动消息的群发，markdown 主动消息')
     ck.check(sent and sent[0]['content'].startswith('<qqbot-at-everyone />\n📣 **排位赛额度已刷新**\n\n本时段每人可参加 5 局排位赛，下次刷新：'), f'@全体 内容 {sent[:1]}')
+    ck.eq(sent[0]['buttons'] if sent else None, [[{'text': '🏆 排位赛数据查询', 'link': config.get()['site_url']}]], '@全体 下方附排位赛官网按钮')
     ck.eq((res.get(GA1), res.get(GA2), res.get(GA3)), ({'ok': True, 'msg': ''}, {'ok': False, 'msg': '本插件机器人不是群管理员'}, {'ok': False, 'msg': '未建立群映射'}), '各群结果')
     ck.check(RUNTIME.at_all.get('key') == key and atall.due(config.get(), at + 5) == '', '同一批次只发一次')
     chk = next((c for c in overview.data()['checks'] if c['title'] == '刷新提醒 @全体'), {})

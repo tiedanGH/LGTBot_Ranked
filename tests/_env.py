@@ -159,10 +159,10 @@ class FakeSender:
         self.mutes.append(call)
         return True, {}
 
-    async def send_to_group(self, group_id, content=None, *, msg_id=None, event_id=None, msg_type=None, **kw):
+    async def send_to_group(self, group_id, content=None, *, msg_id=None, event_id=None, msg_type=None, buttons=None, **kw):
         if self.send_error is not None:
             return False, dict(self.send_error), {}
-        self.sent.append({'group': group_id, 'content': content, 'msg_id': msg_id, 'event_id': event_id, 'msg_type': msg_type})
+        self.sent.append({'group': group_id, 'content': content, 'msg_id': msg_id, 'event_id': event_id, 'msg_type': msg_type, 'buttons': buttons})
         return True, {}, {}
 
     async def reply(self, event, content=None, *a, **kw):
