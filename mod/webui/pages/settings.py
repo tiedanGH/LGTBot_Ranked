@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 
 from ... import config, framework, paths
+from ...quota import weekly as weekly_mod
 from ...store import cache as cache_mod
 from ...store import names as names_mod
 from ...store.idmap import IDMAP
@@ -64,9 +65,12 @@ def data() -> dict:
             labels.setdefault(g['union'], g['name'])
     keys, weekly = config.game_keys(cfg), config.weekly_keys(cfg)
     seen_games = [{'game': g, 'count': n, 'configured': config.game_key(g) in keys, 'weekly': config.game_key(g) in weekly} for g, n in cache_mod.current().seen_games.most_common(100)]
+    players = names_mod.current().players
     db_path = paths.resolve(cfg['lgtbot_db_path'])
     return {
         'group_labels': {gid: labels[gid] for gid in cfg['ranking_groups'] if labels.get(gid)},
+        'user_labels': {uid: players[uid] for uid in cfg['event_admins'] if players.get(uid)},     # 赛事管理员每行后面带昵称备注
+        'next_switch': weekly_mod.when(cfg),
         'values': cfg,
         'schema': config.schema(),
         'warnings': config.warnings(),

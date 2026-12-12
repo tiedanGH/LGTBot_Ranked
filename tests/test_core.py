@@ -68,6 +68,13 @@ ck.eq((config.get()['ranked_start'], config.start_ts(), config.get()['ranking_ga
 ck.eq(config.save({'weekly_games': 'LIE\nlie  # 本周\n数字蜂巢'})[2]['weekly_games'], ['LIE', '数字蜂巢'], '本周游戏同样去备注去重')
 ck.check('weekly_games:\n  - "LIE"' in config.render(config.get()), '本周游戏按列表写盘')
 config.save({'weekly_games': ''})
+ok, errors, clean = config.save({'event_admins': 'UADMIN000001  # 赛事一\nUADMIN000001\n\nUADMIN000002', 'next_weekly_games': '数字蜂巢\nLIE  # 下周\nlie'})
+ck.check(ok, f'赛事管理员与下周游戏可保存 {errors}')
+ck.eq((clean['event_admins'], clean['next_weekly_games']), (['UADMIN000001', 'UADMIN000002'], ['数字蜂巢', 'LIE']), '赛事管理员去备注去重，下周游戏同本周游戏')
+ck.check('event_admins:\n  - "UADMIN000001"' in config.render(clean) and 'next_weekly_games:\n  - "数字蜂巢"' in config.render(clean), '赛事管理员与下周游戏按列表写盘')
+ok, errors, _ = config.save({'event_admins': 'UADMIN000001\n不是 openid'})
+ck.check(not ok and errors.get('event_admins', '').startswith('以下内容不是合法的 openid：'), f'赛事管理员每行要是 openid {errors}')
+config.save({'event_admins': '', 'next_weekly_games': ''})
 ok, errors, _ = config.save({'site_url': 'tiedan.site/pages/match/'})
 ck.check(not ok and 'site_url' in errors, '官网网址要带 http(s)://')
 ck.eq(config.save({'site_url': ''})[2]['site_url'], '', '官网可以留空')
@@ -266,6 +273,32 @@ ck.eq(rematch.times_today(rc, rc.ranked[1], keep_all), 1, '0 点前的同对手�
 ck.eq(rematch.times_today(rc, rc.ranked[5], keep_all), 2, '当天同一对玩家的第 2 局，换对手与多人局不算')
 ck.eq(rematch.times_today(rc, rc.ranked[5], lambda m: m.game == '游戏乙'), 1, '只数消耗额度的对局')
 ck.eq(rematch.times_today(rc, rc.ranked[6], keep_all), 1, '过了 0 点重新计数')
+
+print('[本周游戏自动切换]')
+weekly = env.m('quota.weekly')
+sat = datetime(2026, 12, 5).date()      # 周六
+
+
+def at_ts(*a):
+    return datetime(*a).timestamp()
+
+
+def dec(day):
+    return period.midnight(datetime(2026, 12, day).date())
+
+
+ck.eq(weekly.start_date(dict(config.get(), ranked_start='2026-12-05 08:00')), sat, '只看开始日期')
+ck.eq((weekly.next_switch(sat, at_ts(2026, 12, 5, 8)), weekly.next_switch(sat, at_ts(2026, 12, 1))), (dec(13), dec(13)), '周六开始：第一次切换在下周六 24 点（周日 0 点），开始之前也是这一次')
+ck.eq((weekly.last_switch(sat, at_ts(2026, 12, 12, 23, 59)), weekly.last_switch(sat, at_ts(2026, 12, 13))), (None, dec(13)), '到 0 点才算切换')
+ck.eq((weekly.next_switch(sat, at_ts(2026, 12, 13)), weekly.last_switch(sat, at_ts(2026, 12, 26, 12))), (dec(20), dec(20)), '之后每 7 天切换一次')
+ck.eq(weekly.fmt_switch(dec(13)), '12月13日（周日）00:00', '切换时刻写月日、星期与 0 点')
+cfg_wk = dict(config.get(), ranking_games=['数字蜂巢', 'LIE', 'Hex Chess'], ranked_start='2026-12-05 08:00', ranked_enabled=True)
+ck.eq(weekly.resolve_games('数字蜂巢 lie、Hex Chess，LIE', cfg_wk), (['数字蜂巢', 'LIE', 'Hex Chess'], 0), '空格 / 顿号 / 逗号分隔，忽略大小写去重，游戏名里的空格不拆开')
+ck.eq(weekly.resolve_games('数字蜂巢 未知游戏、另一个', cfg_wk), (['数字蜂巢'], 2), '数出不在比赛游戏清单里的个数')
+ck.eq(weekly.notice(cfg_wk, ['数字蜂巢', 'LIE'], dec(13)), '📢 **本周游戏切换公告**\n\n本周（12月13日至12月19日）排位赛游戏：数字蜂巢、LIE。\n下次切换：12月20日（周日）00:00', '切换公告列出本周游戏与下次切换')
+ck.eq(weekly.notice(cfg_wk, [], dec(13)).split('\n')[2], '赛事管理员尚未配置本周游戏，请等待后续公告。在此之前可开全部比赛游戏：数字蜂巢、LIE、Hex Chess。', '下周游戏没录入时公告说明尚未配置')
+ck.eq(weekly.when(cfg_wk, at_ts(2026, 12, 11, 20)), '将于 12月13日（周日）00:00 自动切换为本周游戏', '下次切换说明')
+ck.eq((weekly.when(dict(cfg_wk, ranked_enabled=False), at_ts(2026, 12, 11, 20)), weekly.when(dict(cfg_wk, ranked_start=''))), ('将于 12月13日（周日）00:00 自动切换为本周游戏（排位赛关闭期间不切换）', '未设置排位赛开始时间，暂不会自动切换'), '排位赛关闭或没设开始时间时的说明')
 
 ck.check(os.path.normpath(env.plugin_dir) != os.path.normpath(_env.WORKSPACE)
          or not os.path.exists(os.path.join(env.plugin_dir, 'data')), '工作区没有生成 data/')

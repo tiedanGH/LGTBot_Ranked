@@ -22,7 +22,7 @@ from . import framework, paths
 class Field:
     key: str
     default: object
-    kind: str        # str / appid / openid / path / url / secret / lines / games / datetime / int / hours / bool / host
+    kind: str        # str / appid / openid / path / url / secret / lines / users / games / datetime / int / hours / bool / host
     label: str
     help: str = ''
     min: int = 0
@@ -31,15 +31,17 @@ class Field:
 
 FIELDS: tuple[Field, ...] = (
     Field('ranked_enabled', True, 'bool', '排位赛总开关', '关闭即结束排位赛：之后的对局不再记录，不中断、不禁言、不发提醒，/排位 回复排位赛已结束'),
-    Field('site_url', 'https://tiedan.site/pages/match/2026/lgtbot-s0/', 'url', '排位赛官网', '/排位 回复、额度用完提示、同对手连战提醒与刷新 @全体 下方的跳转按钮；留空则不附按钮'),
+    Field('site_url', 'https://tiedan.site/pages/match/2026/lgtbot-s0/', 'url', '排位赛官网', '/排位 回复、额度用完提示、同对手连战提醒、刷新 @全体与本周游戏切换公告下方的跳转按钮；留空则不附按钮'),
     Field('lgtbot_appid', '', 'appid', 'LGTBot 机器人 appid', '读取它在主框架里的用户库（昵称 / 群名 / 群成员），生成头像链接'),
     Field('lgtbot_db_path', 'plugins/LGTBot_ElainaBot/data/engine/lgtbot.db', 'path', 'lgtbot.db 路径'),
     Field('listen_bot_openid', '', 'openid', '监听的 LGTBot openid', 'LGTBot 机器人在【本插件机器人】视角下的 openid'),
     Field('lgtbot_api_url', '', 'url', 'LGTBot 消息 API 地址', '留空即本机主框架 http://127.0.0.1:<主框架端口>'),
     Field('lgtbot_api_token', '', 'secret', 'LGTBot 消息 API token', 'LGTBot 面板「消息日志 → API 管理」新建用户生成，该用户须是 LGTBot 超级管理员；留空则只提醒、不中断对局'),
     Field('ranking_games', [], 'games', '比赛游戏', '每行一个游戏名称，只有清单里的游戏计入排位赛；不填则所有对局都不计入'),
-    Field('weekly_games', [], 'games', '本周游戏', '每行一个游戏名称，只有本周游戏消耗额度；不填则所有比赛游戏都消耗额度'),
+    Field('weekly_games', [], 'games', '本周游戏', '每行一个游戏名称，排位群只能开本周游戏；每周切换时刻自动换成下周游戏'),
+    Field('next_weekly_games', [], 'games', '下周游戏', '每行一个游戏名称，赛事管理员可用「/下周游戏」覆盖录入；下周自动换成本周游戏并清空'),
     Field('ranking_groups', [], 'lines', '排位群', 'LGTBot 机器人视角的 id（union_group_openid），行内 # 之后可写备注'),
+    Field('event_admins', [], 'users', '赛事管理员', '每行一个玩家 openid（LGTBot 视角，与「玩家」标签一致），行内 # 之后可写备注；可用「/下周游戏」指令录入下周游戏'),
     Field('ranked_start', '', 'datetime', '排位赛开始时间', '留空统计全部对局；填写后只统计此后结束的对局，如 2026-12-01 或 2026-12-01 20:00'),
     Field('period_limit', 5, 'int', '单时段对局上限',
           '每个刷新时段内，玩家在全部排位群合计可打的排位局数', 1, 1000),
@@ -55,7 +57,7 @@ FIELD_MAP = {f.key: f for f in FIELDS}
 
 _APPID_RE = re.compile(r'^\d{0,20}$')
 _OPENID_RE = re.compile(r'^[0-9A-Za-z_-]{0,128}$')
-_GROUP_RE = re.compile(r'^[0-9A-Za-z_-]{6,128}$')
+_ID_RE = re.compile(r'^[0-9A-Za-z_-]{6,128}$')       # 排位群 / 赛事管理员每行一个的 openid
 _HOST_RE = re.compile(r'^[0-9A-Za-z.:_\-\[\]]{1,255}$')
 _URL_RE = re.compile(r'^https?://\S{1,500}$')
 _SECRET_RE = re.compile(r'^[\x21-\x7e]{0,256}$')
@@ -143,15 +145,15 @@ def _parse(f: Field, value):
         if f.kind == 'path' and not text:
             return f.default, '不能为空'
         return text, ''
-    if f.kind == 'lines':
+    if f.kind in ('lines', 'users'):
         ids, bad = [], []
         for token in split_lines(value):
-            if not _GROUP_RE.match(token):
+            if not _ID_RE.match(token):
                 bad.append(token[:40])
             elif token not in ids:
                 ids.append(token)
         if bad:
-            return ids, '以下内容不是合法的群 openid：' + '、'.join(bad)
+            return ids, f'以下内容不是合法的{"群" if f.kind == "lines" else ""} openid：' + '、'.join(bad)
         return ids, ''
     if f.kind == 'games':
         names, seen, bad = [], set(), []
@@ -241,7 +243,7 @@ def render(clean: dict) -> str:
     for f in FIELDS:
         value = clean.get(f.key, f.default)
         lines.append(f'# {f.label}：{f.help}' if f.help else f'# {f.label}')
-        if f.kind in ('lines', 'games'):
+        if f.kind in ('lines', 'users', 'games'):
             if value:
                 lines.append(f'{f.key}:')
                 lines.extend(f'  - {_scalar(v)}' for v in value)

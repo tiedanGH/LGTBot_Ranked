@@ -8,6 +8,7 @@ import time
 from ... import config, framework, lgtapi, paths, ranking, season, sync
 from ...quota import enforcer
 from ...quota import period as period_mod
+from ...quota import weekly as weekly_mod
 from ...store import cache as cache_mod
 from ...store import names as names_mod
 from ...store.idmap import IDMAP
@@ -41,6 +42,24 @@ def _at_all_check(cfg: dict) -> dict:
         detail = '；'.join(f'{group_name(g) or g}：{r.get("msg", "")}' for g, r in fails.items())
         return _check('warn', '刷新提醒 @全体', f'{head}；{iso(last["ts"])} 有 {len(fails)} 个群没发出：{detail}')
     return _check('ok', '刷新提醒 @全体', f'{head}；{iso(last["ts"])} 已发送到 {len(results)} 个群')
+
+
+def _weekly_check(cfg: dict) -> dict:
+    title = '本周游戏自动切换'
+    if weekly_mod.start_date(cfg) is None:
+        return _check('warn', title, '未设置排位赛开始时间，不会自动切换本周游戏')
+    upcoming = '、'.join(cfg['next_weekly_games']) or '未录入（到时本周游戏清空，可开全部比赛游戏）'
+    admins = f'赛事管理员 {len(cfg["event_admins"])} 人' if cfg['event_admins'] else '未配置赛事管理员（只能在配置页填写下周游戏）'
+    head = f'{weekly_mod.when(cfg)}；下周游戏：{upcoming}；{admins}'
+    last = RUNTIME.week_switch or {}
+    if not last.get('ts'):
+        return _check('ok', title, head)
+    results = last.get('results') or {}
+    fails = {g: r for g, r in results.items() if not r.get('ok')}
+    if fails:
+        detail = '；'.join(f'{group_name(g) or g}：{r.get("msg", "")}' for g, r in fails.items())
+        return _check('warn', title, f'{head}；{iso(last["ts"])} 切换公告有 {len(fails)} 个群没发出：{detail}')
+    return _check('ok', title, f'{head}；{iso(last["ts"])} 切换公告已发送到 {len(results)} 个群')
 
 
 def data() -> dict:
@@ -97,6 +116,7 @@ def data() -> dict:
         checks.append(_check('ok', '本周游戏', f'{len(weekly)} 个：{"、".join(weekly)}；其他比赛游戏不消耗额度，API 照常返回'))
     start = cfg['ranked_start']
     checks.append(_check('ok', '排位赛开始时间', f'{start} 起，之前结束的对局不计入' if start else '未设置，统计排位群全部对局'))
+    checks.append(_weekly_check(cfg))
     checks.append(_lgtapi_check(cfg))
     if cfg['at_all_enabled']:
         checks.append(_at_all_check(cfg))

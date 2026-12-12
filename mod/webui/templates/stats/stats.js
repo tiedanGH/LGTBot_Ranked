@@ -6,6 +6,7 @@
     ['join_checks_capped', '入群即禁言'], ['commands', '玩家查询指令'], ['game_warnings', '房间提醒与中断说明'],
     ['room_interrupts', '中断不许开的房间'], ['start_interrupts', '中断额度用完的开局'], ['interrupt_failures', '中断失败'],
     ['join_warnings', '额度用完加入警告'], ['at_all_sent', '刷新 @全体'], ['rematch_notices', '同对手连战提醒'],
+    ['week_notices', '本周游戏切换公告'],
   ];
 
   async function load() {

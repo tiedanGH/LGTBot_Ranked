@@ -224,7 +224,7 @@ def mentions(appid: str, uids) -> str:
 def site_buttons(cfg: dict | None = None) -> list | None:
     """消息下方的「🏆 排位赛数据查询」按钮,跳转到配置的排位赛官网(框架按钮的 link 即跳转链接);没配网址时不附。
 
-    「/排位」回复、额度用完提示、同对手连战提醒与刷新 @全体 共用。
+    「/排位」回复、额度用完提示、同对手连战提醒、刷新 @全体与本周游戏切换公告共用。
     """
     url = (cfg or config.get())['site_url']
     return [[{'text': '🏆 排位赛数据查询', 'link': url}]] if url else None

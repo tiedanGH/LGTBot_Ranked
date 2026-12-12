@@ -1,6 +1,6 @@
-"""玩家指令「/排位」与入群事件检查。
+"""玩家指令「/排位」、赛事管理员指令「/下周游戏」与入群事件检查。
 
-两者都是普通 @handler,受框架的插件机器人绑定约束,只在本插件机器人上生效。
+都是普通 @handler,受框架的插件机器人绑定约束,只在本插件机器人上生效。
 
 玩家身份:事件里的 openid 是本插件机器人视角的,与 lgtbot.db 对不上;这里一律取原始事件里的
 ``author.union_openid``(= LGTBot 视角的 openid)。主框架开了 use_union_id_for_group 时 event.user_id
@@ -12,7 +12,7 @@ from __future__ import annotations
 from core.plugin.decorators import handler
 
 from . import config, framework, season
-from .quota import enforcer
+from .quota import enforcer, weekly
 from .quota import period as period_mod
 from .store import cache as cache_mod
 from .store.idmap import IDMAP
@@ -77,6 +77,36 @@ async def my_rank(event, match):
         return
     mention = f'<@{local}>' if event.is_group and local else ''
     await event.reply(render_profile(uid, mention=mention), buttons)
+
+
+def is_event_admin(uid: str, local: str, cfg: dict | None = None) -> bool:
+    """赛事管理员:配置里的 openid 按 LGTBot 视角或本插件机器人视角都认。"""
+    admins = set((cfg or config.get())['event_admins'])
+    return bool(uid and uid in admins) or bool(local and local in admins)
+
+
+# 指令和游戏之间要有空白，「下周游戏是什么」之类的聊天不会触发
+@handler(r'^下周游戏(?:\s+(?P<games>.+))?$', name='下周游戏', desc='赛事管理员录入下周游戏（覆盖录入），到切换时刻自动换成本周游戏')
+async def next_week_games(event, match):
+    uid, local = _identity(event)
+    cfg = config.get()
+    if not is_event_admin(uid, local, cfg):
+        await event.reply('此指令仅限赛事管理员使用。')
+        return
+    names, unknown = weekly.resolve_games((match.group('games') if match else '') or '', cfg)
+    if unknown:
+        # 不回显输入的内容，只说个数并列出可选的游戏
+        await event.reply(f'有 {unknown} 个游戏不在比赛游戏清单里，本次没有录入，请检查后重新发送。比赛游戏列表：{"、".join(cfg["ranking_games"]) or "未设置"}')
+        return
+    if not names:
+        await event.reply(weekly.status_text(cfg))
+        return
+    ok, errors, new = config.save({'next_weekly_games': names})
+    if not ok:
+        await event.reply('录入失败：' + '；'.join(errors.values()))
+        return
+    framework.log.info(f'[本周游戏] 赛事管理员 {uid or local} 录入下周游戏：{"、".join(names)}')
+    await event.reply(weekly.recorded_text(new))
 
 
 @handler(r'', name='排位入群检查', event_types=['GROUP_MEMBER_ADD'], group_only=True,

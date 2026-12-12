@@ -57,6 +57,11 @@ def last_point(cfg: dict, now_ts: float | None = None) -> datetime:
     return _at(now_dt(now_ts).date(), hour)
 
 
+def midnight(d: date) -> datetime:
+    """某一天 0 点(带本地时区偏移)。"""
+    return _at(d, 0)
+
+
 def day_range_of(d: date) -> tuple[float, float]:
     """某一天的 [0 点, 次日 0 点) 时间戳。"""
     return _at(d, 0).timestamp(), _at(d + timedelta(days=1), 0).timestamp()

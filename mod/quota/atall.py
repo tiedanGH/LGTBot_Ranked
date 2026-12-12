@@ -5,6 +5,7 @@
 ``get_group_bot_state``,不满足的群记下原因不发;消息下方附排位赛官网按钮。后台任务每隔一会儿检查一次,刷新时刻之后 ``GRACE`` 秒内
 都会补发(插件刚好在热重载也不漏);批次标识(刷新时刻)记在运行状态里,同一批次只发一次,重启也不重发。
 排位赛关闭或还没到开始时间时不发。
+向全部排位群群发主动消息的 ``broadcast`` 与本周游戏切换公告(``quota/weekly.py``,不 @全体)共用。
 """
 
 from __future__ import annotations
@@ -42,7 +43,8 @@ def content(cfg: dict, now_ts: float | None = None) -> str:
     return f'📣 **排位赛额度已刷新**\n\n本时段每人可参加 {int(cfg["period_limit"])} 局排位赛，下次刷新：{period_mod.fmt_clock(p.end, now_ts)}。'
 
 
-async def _send_one(bot, b_gid: str, text: str, buttons: list | None = None) -> tuple[bool, str]:
+async def _send_one(bot, b_gid: str, text: str, buttons: list | None = None, *, at_all: bool = True) -> tuple[bool, str]:
+    """发一条主动消息:先查机器人群状态(要开主动消息;@全体 还要求机器人是群管理员 / 群主)。"""
     getter = getattr(bot.sender, 'get_group_bot_state', None)
     if getter is not None:
         try:
@@ -51,12 +53,15 @@ async def _send_one(bot, b_gid: str, text: str, buttons: list | None = None) -> 
             state, err = None, {'message': str(e)}
         if not isinstance(state, dict):
             return False, f'查询机器人群状态失败 {enforcer.err_text(err)}'
-        if str(state.get('member_role') or '') not in ('admin', 'owner'):
+        if at_all and str(state.get('member_role') or '') not in ('admin', 'owner'):
             return False, '本插件机器人不是群管理员'
         if not state.get('allow_proactive_msg'):
             return False, '该群没有开启主动消息'
     try:
-        ret = await bot.sender.send_to_group(b_gid, f'{AT_EVERYONE}\n{text}', msg_type=MSG_TYPE_MARKDOWN, buttons=buttons)
+        if at_all:
+            ret = await bot.sender.send_to_group(b_gid, f'{AT_EVERYONE}\n{text}', msg_type=MSG_TYPE_MARKDOWN, buttons=buttons)
+        else:
+            ret = await bot.sender.send_to_group(b_gid, text, buttons=buttons)
     except Exception as e:
         return False, f'发送失败：{e}'
     ok = ret[0] if isinstance(ret, tuple) else bool(ret)
@@ -64,15 +69,11 @@ async def _send_one(bot, b_gid: str, text: str, buttons: list | None = None) -> 
     return (True, '') if ok else (False, f'QQ 拒绝了这条消息 {enforcer.err_text(data)}')
 
 
-async def send_all(key: str, cfg: dict | None = None) -> dict:
-    """向全部排位群发这一批的 @全体;返回 {LGTBot 视角群 id: {ok, msg}}。"""
-    cfg = cfg or config.get()
-    results: dict[str, dict] = {}
-    RUNTIME.touch(at_all={'key': key, 'ts': time.time(), 'results': results})     # 先占住批次,发送途中不会再触发
+async def broadcast(cfg: dict, text: str, *, at_all: bool = False, buttons: list | None = None) -> dict:
+    """向全部排位群发主动消息;返回 {LGTBot 视角群 id: {ok, msg}}。"""
     appid = enforcer.listener_appid()
     bot = framework.get_bot(appid)
-    text = content(cfg)
-    buttons = enforcer.site_buttons(cfg)
+    results: dict[str, dict] = {}
     for a_gid in ranking.resolved(cfg):
         b_gid = IDMAP.group_of(appid, a_gid) if bot is not None else ''
         if bot is None:
@@ -80,12 +81,21 @@ async def send_all(key: str, cfg: dict | None = None) -> dict:
         elif not b_gid:
             ok, msg = False, '未建立群映射'
         else:
-            ok, msg = await _send_one(bot, b_gid, text, buttons)
+            ok, msg = await _send_one(bot, b_gid, text, buttons, at_all=at_all)
         results[a_gid] = {'ok': ok, 'msg': msg}
-        if ok:
+    return results
+
+
+async def send_all(key: str, cfg: dict | None = None) -> dict:
+    """向全部排位群发这一批的 @全体;返回 {LGTBot 视角群 id: {ok, msg}}。"""
+    cfg = cfg or config.get()
+    RUNTIME.touch(at_all={'key': key, 'ts': time.time(), 'results': {}})     # 先占住批次,发送途中不会再触发
+    results = await broadcast(cfg, content(cfg), at_all=True, buttons=enforcer.site_buttons(cfg))
+    for a_gid, r in results.items():
+        if r['ok']:
             STATS.incr('at_all_sent')
         else:
-            framework.log.warning(f'[刷新提醒] 群 {a_gid} 没有发出 @全体：{msg}')
+            framework.log.warning(f'[刷新提醒] 群 {a_gid} 没有发出 @全体：{r["msg"]}')
     RUNTIME.touch(at_all={'key': key, 'ts': time.time(), 'results': results})
     framework.log.info(f'[刷新提醒] {key} @全体：{sum(r["ok"] for r in results.values())}/{len(results)} 个排位群已发送')
     return results

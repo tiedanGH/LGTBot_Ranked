@@ -126,6 +126,7 @@ async def main():
     ck.check(any(b['appid'] == _env.APPID_A for b in cf['bots']), '配置页列出框架机器人')
     ck.check({'game': '游戏丁', 'count': 1, 'configured': False, 'weekly': False} in cf['seen_games'], f'配置页列出排位群玩过的游戏 {cf["seen_games"]}')
     ck.eq((cf['schema'][0]['key'], cf['values']['ranked_enabled']), ('ranked_enabled', True), '配置最上面是排位赛总开关，默认开启')
+    ck.eq((cf['next_switch'], cf['user_labels']), ('未设置排位赛开始时间，暂不会自动切换', {}), '配置页说明下周游戏的切换时间；没有赛事管理员时没有昵称备注')
 
     print('[面板保存配置]')
     status, res = await call('POST', webui.ROUTE + '/config', {'values': {'period_limit': 0}})
@@ -151,6 +152,11 @@ async def main():
                 ck.check(False, '旧端口应已关闭')
         except aiohttp.ClientError:
             ck.check(True, '旧端口已关闭')
+    config.save({'event_admins': [P[1], 'LOCAL000001']})
+    status, cf = await call('GET', webui.ROUTE + '/config')
+    ck.eq(cf['user_labels'], {P[1]: '玩家一'}, '赛事管理员每行带昵称备注（查不到昵称的不带）')
+    ck.check(cf['next_switch'].startswith('将于 ') and cf['next_switch'].endswith('00:00 自动切换为本周游戏'), f'设了开始时间后写明下次切换时刻 {cf["next_switch"]}')
+    config.save({'event_admins': []})
     status, res = await call('POST', webui.ROUTE + '/config', ValueError('bad json'))
     ck.eq(status, 400, '请求体不是 JSON')
 

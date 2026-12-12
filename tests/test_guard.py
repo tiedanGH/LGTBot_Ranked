@@ -1,4 +1,5 @@
-"""开局管控:排位群只许开排位游戏(消息 API 中断)、额度用完加入警告、开局中断、再次开局禁言、补检 / 入群 / 补禁、刷新 @全体。
+"""开局管控:排位群只许开排位游戏(消息 API 中断)、额度用完加入警告、开局中断、再次开局禁言、补检 / 入群 / 补禁、刷新 @全体、
+本周游戏自动切换与赛事管理员指令。
 
 LGTBot 外部消息 API 用本机真实 HTTP 服务替身(_env.FakeLgtApi),检查请求路径、token 与请求体。
 """
@@ -19,6 +20,7 @@ lifecycle = env.m('lifecycle')
 commands = env.m('commands')
 enforcer = env.m('quota.enforcer')
 atall = env.m('quota.atall')
+weekly = env.m('quota.weekly')
 lobby = env.m('listener.lobby')
 framework = env.m('framework')
 overview = env.m('webui.pages.overview')
@@ -27,6 +29,9 @@ IDMAP = env.m('store.idmap').IDMAP
 RECORDS = env.m('quota.records').RECORDS
 RUNTIME = env.m('store.runtime').RUNTIME
 STATS = env.m('store.stats').STATS
+paths = env.m('paths')
+jsonstore = env.m('jsonstore')
+from core.plugin import decorators  # noqa: E402
 
 GA1, GA2, GA3 = 'GA1000000000000000000000000000001', 'GA2000000000000000000000000000002', 'GA3000000000000000000000000000003'
 GB1, GB2 = 'GB1000000000000000000000000000001', 'GB2000000000000000000000000000002'
@@ -41,6 +46,7 @@ framework.report = lambda content, **kw: (reports.append(content), _orig_report(
 sync.DEBOUNCE = 0.05
 sync.RETRY_DELAY = 0.05
 atall.POLL = 3600      # 后台检查不在用例中途触发,@全体 直接调 due / send_all 测
+weekly.POLL = 3600     # 本周游戏切换同样直接调 due / switch 测
 
 api = _env.FakeLgtApi()
 _env.write_config(env, ranking_groups=[GA1, GA2], weekly_games=['游戏乙'], lgtbot_api_url=api.url, lgtbot_api_token=TOKEN)
@@ -324,6 +330,76 @@ async def main():
     RUNTIME.at_all = {}
     RUNTIME.load()
     ck.eq(RUNTIME.at_all.get('key'), key, '批次落盘，重启后不重发')
+
+    print('[本周游戏自动切换]')
+    start = (datetime.now() - timedelta(days=3)).date()
+    config.save({'ranked_start': start.isoformat(), 'next_weekly_games': ['游戏甲']})
+    cfg = config.get()
+    first = weekly.switch_at(start, 1)
+    key1 = first.strftime('%Y-%m-%d')
+    RUNTIME.week_switch = {}
+    ck.eq((weekly.due(cfg), RUNTIME.week_switch), ('', {'start': start.isoformat(), 'key': ''}), '首次运行只记下进度、不切换')
+    ck.eq((weekly.due(cfg, first.timestamp() - 1), weekly.due(cfg, first.timestamp() + 1)), ('', key1), '到切换时刻才切换')
+    ck.eq((weekly.due(dict(cfg, ranked_enabled=False), first.timestamp() + 1), weekly.due(dict(cfg, ranked_start=''), first.timestamp() + 1)), ('', ''), '排位赛关闭或没设开始时间不切换')
+    sender.bot_states = {GB1: {'member_role': 'member', 'allow_proactive_msg': True}, GB2: {'member_role': 'admin', 'allow_proactive_msg': False}}
+    n_sent, n_notices = len(sender.sent), STATS.get('week_notices')
+    res = await weekly.switch(key1)
+    cfg = config.get()
+    sent = sender.sent[n_sent:]
+    ck.eq((cfg['weekly_games'], cfg['next_weekly_games']), (['游戏甲'], []), '下周游戏换成本周游戏，下周游戏清空')
+    ck.eq([(s['group'], s['msg_type'], s['msg_id']) for s in sent], [(GB1, None, None)], '只在开了主动消息的群发（不要求群管理员），普通主动消息')
+    ck.eq(sent[0]['content'] if sent else '', weekly.notice(cfg, ['游戏甲'], first), '公告列出本周游戏')
+    ck.check(sent and atall.AT_EVERYONE not in sent[0]['content'], '切换公告不 @全体')
+    ck.eq(sent[0]['buttons'] if sent else None, [[{'text': '🏆 排位赛数据查询', 'link': cfg['site_url']}]], '公告下方附排位赛官网按钮')
+    ck.eq((res.get(GA1), res.get(GA2)), ({'ok': True, 'msg': ''}, {'ok': False, 'msg': '该群没有开启主动消息'}), '各群结果')
+    ck.eq(STATS.get('week_notices') - n_notices, 1, '统计发出的切换公告')
+    ck.check(RUNTIME.week_switch.get('key') == key1 and weekly.due(cfg, first.timestamp() + 60) == '', '同一次只切换一次')
+    disk = jsonstore.read_json(paths.data_file(paths.RUNTIME_FILE), {})
+    ck.eq((disk.get('week_switch') or {}).get('key'), key1, '切换进度在改配置之前已落盘，重启后不会再切一次')
+    second = weekly.switch_at(start, 2)
+    key2 = weekly.due(cfg, second.timestamp() + 5)
+    ck.eq(key2, second.strftime('%Y-%m-%d'), '下一周到点再切换')
+    n_sent = len(sender.sent)
+    await weekly.switch(key2)
+    ck.eq(config.get()['weekly_games'], [], '下周游戏没录入时本周游戏同样换成空')
+    ck.check(len(sender.sent) > n_sent and '赛事管理员尚未配置本周游戏，请等待后续公告' in sender.sent[-1]['content'], '公告说明赛事管理员尚未配置本周游戏')
+    chk = next((c for c in overview.data()['checks'] if c['title'] == '本周游戏自动切换'), {})
+    ck.check(chk.get('level') == 'warn' and '切换公告有 1 个群没发出' in chk.get('detail', '') and '该群没有开启主动消息' in chk.get('detail', ''), f'概览列出切换公告没发出的群 {chk}')
+    moved = start + timedelta(days=1)
+    ck.eq(weekly.due(dict(cfg, ranked_start=moved.isoformat()), weekly.switch_at(moved, 3).timestamp()), '', '开始日期改了只重新记进度、不切换')
+    ck.eq(RUNTIME.week_switch.get('start'), moved.isoformat(), '进度换成新的开始日期')
+
+    print('[赛事管理员指令]')
+    entry = next(h for h in decorators._pending_handlers if h['func'] is commands.next_week_games)
+
+    def match_of(text):
+        # 同框架分发：先按原文匹配，不中再去掉或补上开头的 / 重试一次
+        alt = text[1:] if text[:1] == '/' else '/' + text
+        return entry['compiled'].search(text) or entry['compiled'].search(alt)
+
+    async def admin_cmd(text, author=PB[1], union=PA[1]):
+        n = len(sender.replies)
+        await commands.next_week_games(_env.group_msg(env, b_gid=GB1, union_group=GA1, author_id=author, union=union, content=text), match_of(text))
+        return sender.replies[n]['content'] if len(sender.replies) > n else None
+
+    ck.check(all(match_of(t) for t in ('/下周游戏', '下周游戏', '/下周游戏 游戏甲', '/下周游戏　游戏甲、游戏乙')), '「/下周游戏」带不带游戏都触发')
+    ck.check(not any(match_of(t) for t in ('/下周游戏游戏甲', '下周游戏是什么', '/本周游戏')), '指令和游戏之间没有空白、其他文字不触发')
+    config.save({'event_admins': [], 'weekly_games': ['游戏乙'], 'next_weekly_games': []})
+    ck.eq(await admin_cmd('/下周游戏 游戏甲'), '此指令仅限赛事管理员使用。', '没配置赛事管理员时谁都不能用')
+    config.save({'event_admins': [PA[1], PB[2]]})
+    ck.eq(await admin_cmd('/下周游戏 游戏甲', author=PB[3], union=PA[3]), '此指令仅限赛事管理员使用。', '不是赛事管理员不能用')
+    ck.eq(config.get()['next_weekly_games'], [], '没有权限时不录入')
+    ck.eq(await admin_cmd('/下周游戏'), weekly.status_text(config.get()), '不带游戏时回复本周 / 下周游戏与切换时间')
+    reply = await admin_cmd('/下周游戏 游戏乙、不存在的游戏')
+    ck.check(bool(reply) and reply.startswith('有 1 个游戏不在比赛游戏清单里，本次没有录入') and '不存在的游戏' not in reply and reply.endswith('比赛游戏列表：游戏甲、游戏乙'), f'有不认识的游戏时整条不录入，不回显输入 {reply!r}')
+    ck.eq(config.get()['next_weekly_games'], [], '有不认识的游戏时不录入')
+    reply = await admin_cmd('/下周游戏 游戏乙 游戏甲')
+    ck.eq(config.get()['next_weekly_games'], ['游戏乙', '游戏甲'], '赛事管理员录入下周游戏')
+    ck.eq(reply, weekly.recorded_text(config.get()), '回复录入结果')
+    ck.check(f'将于 {weekly.fmt_switch(weekly.next_switch(start))} 自动切换为本周游戏' in (reply or ''), f'回复里写明自动切换时间 {reply!r}')
+    ck.eq(await admin_cmd('/下周游戏 游戏甲', author=PB[2], union=''), weekly.recorded_text(dict(config.get(), next_weekly_games=['游戏甲'])), '按本插件机器人视角的 openid 也认赛事管理员')
+    ck.eq(config.get()['next_weekly_games'], ['游戏甲'], '再次录入覆盖下周游戏')
+    config.save({'ranked_start': '', 'event_admins': [], 'weekly_games': ['游戏乙'], 'next_weekly_games': []})
 
     print('[面板]')
     data = mute_page.data()

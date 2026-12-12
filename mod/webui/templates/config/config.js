@@ -8,7 +8,8 @@
     ['lgtbot_appid', 'listen_bot_openid'],
     ['lgtbot_db_path'],
     ['lgtbot_api_url', 'lgtbot_api_token'],
-    ['ranking_games', 'weekly_games', 'ranking_groups'],
+    ['ranking_games', 'weekly_games', 'next_weekly_games'],
+    ['ranking_groups', 'event_admins'],
     ['ranked_start', 'period_limit', 'refresh_hours'],
     ['mute_enabled', 'at_all_enabled'],
     ['api_enabled', 'api_host', 'api_port'],
@@ -21,11 +22,13 @@
         return `<label class="switch"><input type="checkbox" id="${id}" ${value ? 'checked' : ''}><span class="slider"></span></label>`;
       case 'int':
         return `<input type="number" id="${id}" value="${esc(value)}" min="${f.min}" max="${f.max}">`;
-      case 'lines': {
-        /* 每行后面带上群名备注(保存时 # 之后会被忽略),方便核对填的是哪个群 */
-        const labels = data.group_labels || {};
+      case 'lines':
+      case 'users': {
+        /* 每行后面带上群名 / 昵称备注(保存时 # 之后会被忽略),方便核对填的是哪个群、哪位玩家 */
+        const labels = (f.kind === 'lines' ? data.group_labels : data.user_labels) || {};
+        const what = f.kind === 'lines' ? '群' : '玩家';
         const text = (value || []).map(g => labels[g] ? `${g}  # ${labels[g]}` : g).join('\n');
-        return `<textarea id="${id}" spellcheck="false" placeholder="每行一个群 openid，# 之后可写备注">${esc(text)}</textarea>`;
+        return `<textarea id="${id}" spellcheck="false" placeholder="每行一个${what} openid，# 之后可写备注">${esc(text)}</textarea>`;
       }
       case 'games':
         return `<textarea id="${id}" spellcheck="false" placeholder="每行一个游戏名称">${esc((value || []).join('\n'))}</textarea>`;
@@ -52,6 +55,9 @@
       const db = data.db;
       return `<div class="help">实际路径：<span class="mono">${esc(db.resolved)}</span> `
            + (db.exists ? '<span class="badge ok">存在</span>' : '<span class="badge err">不存在</span>') + '</div>';
+    }
+    if (f.key === 'next_weekly_games' && data.next_switch) {
+      return `<div class="help">${esc(data.next_switch)}</div>`;
     }
     return '';
   }

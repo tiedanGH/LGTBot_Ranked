@@ -39,6 +39,7 @@ framework.report = lambda content, **kw: (reports.append(content), _orig_report(
 sync.DEBOUNCE = 0.05
 sync.RETRY_DELAY = 0.05
 env.m('quota.atall').POLL = 3600      # 刷新 @全体 的后台检查不在用例中途触发
+env.m('quota.weekly').POLL = 3600     # 本周游戏自动切换同样不在用例中途触发
 
 _env.write_config(env, ranking_groups=[GA1, GA2])
 _env.make_framework_db(env.fw_db,
