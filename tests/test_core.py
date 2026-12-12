@@ -276,7 +276,7 @@ ck.eq(rematch.times_today(rc, rc.ranked[6], keep_all), 1, '过了 0 点重新计
 
 print('[本周游戏自动切换]')
 weekly = env.m('quota.weekly')
-sat = datetime(2026, 12, 5).date()      # 周六
+sun = datetime(2026, 12, 6).date()      # 周日
 
 
 def at_ts(*a):
@@ -287,12 +287,13 @@ def dec(day):
     return period.midnight(datetime(2026, 12, day).date())
 
 
-ck.eq(weekly.start_date(dict(config.get(), ranked_start='2026-12-05 08:00')), sat, '只看开始日期')
-ck.eq((weekly.next_switch(sat, at_ts(2026, 12, 5, 8)), weekly.next_switch(sat, at_ts(2026, 12, 1))), (dec(13), dec(13)), '周六开始：第一次切换在下周六 24 点（周日 0 点），开始之前也是这一次')
-ck.eq((weekly.last_switch(sat, at_ts(2026, 12, 12, 23, 59)), weekly.last_switch(sat, at_ts(2026, 12, 13))), (None, dec(13)), '到 0 点才算切换')
-ck.eq((weekly.next_switch(sat, at_ts(2026, 12, 13)), weekly.last_switch(sat, at_ts(2026, 12, 26, 12))), (dec(20), dec(20)), '之后每 7 天切换一次')
+ck.eq((weekly.start_date(dict(config.get(), ranked_start='2026-12-06')), weekly.start_date(dict(config.get(), ranked_start='2026-12-06 08:00'))), (sun, sun), '只看开始日期，几点开始都算上那天')
+ck.eq((weekly.next_switch(sun, at_ts(2026, 12, 6)), weekly.next_switch(sun, at_ts(2026, 12, 6, 8)), weekly.next_switch(sun, at_ts(2026, 12, 1))), (dec(13), dec(13), dec(13)), '12月6日（周日）0 点或 8 点开始：第一次切换在 12月13日（周日）0 点，开始之前也是这一次')
+ck.eq((weekly.last_switch(sun, at_ts(2026, 12, 12, 23, 59)), weekly.last_switch(sun, at_ts(2026, 12, 13))), (None, dec(13)), '到 0 点才算切换')
+ck.eq((weekly.next_switch(sun, at_ts(2026, 12, 13)), weekly.last_switch(sun, at_ts(2026, 12, 26, 12))), (dec(20), dec(20)), '之后每 7 天切换一次')
+ck.eq(weekly.next_switch(datetime(2026, 12, 5).date(), at_ts(2026, 12, 5, 8)), dec(12), '周六开始就在下周六 0 点切换')
 ck.eq(weekly.fmt_switch(dec(13)), '12月13日（周日）00:00', '切换时刻写月日、星期与 0 点')
-cfg_wk = dict(config.get(), ranking_games=['数字蜂巢', 'LIE', 'Hex Chess'], ranked_start='2026-12-05 08:00', ranked_enabled=True)
+cfg_wk = dict(config.get(), ranking_games=['数字蜂巢', 'LIE', 'Hex Chess'], ranked_start='2026-12-06 08:00', ranked_enabled=True)
 ck.eq(weekly.resolve_games('数字蜂巢 lie、Hex Chess，LIE', cfg_wk), (['数字蜂巢', 'LIE', 'Hex Chess'], 0), '空格 / 顿号 / 逗号分隔，忽略大小写去重，游戏名里的空格不拆开')
 ck.eq(weekly.resolve_games('数字蜂巢 未知游戏、另一个', cfg_wk), (['数字蜂巢'], 2), '数出不在比赛游戏清单里的个数')
 ck.eq(weekly.notice(cfg_wk, ['数字蜂巢', 'LIE'], dec(13)), '📢 **本周游戏切换公告**\n\n本周（12月13日至12月19日）排位赛游戏：数字蜂巢、LIE。\n下次切换：12月20日（周日）00:00', '切换公告列出本周游戏与下次切换')

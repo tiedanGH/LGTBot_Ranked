@@ -1,7 +1,7 @@
 """本周游戏自动切换:每个周阶段开始的 0 点把下周游戏换成本周游戏、清空下周游戏,并在全部排位群发切换公告。
 
-周阶段从排位赛开始那天算起(只看日期,几点开始都算上开始那天):开始当天再加 7 天为第一阶段,之后每 7 天一个阶段。
-例如周六开始,第一次切换在下周六 24 点(周日 0 点),之后每周日 0 点切换。下周游戏为空时本周游戏同样换成空
+周阶段从排位赛开始那天算起(只看日期,几点开始都算上开始那天),每 7 天一个阶段,下个阶段第一天的 0 点切换。
+例如 12 月 6 日(周日)0 点或 8 点开始,第一次切换在 12 月 13 日(周日)0 点,之后每周日 0 点切换。下周游戏为空时本周游戏同样换成空
 (排位群暂时可开全部比赛游戏),公告说明赛事管理员尚未配置本周游戏。公告是本插件机器人的主动消息,不 @全体,
 要求该群开了主动消息(不要求群管理员);消息下方附排位赛官网按钮。
 
@@ -36,19 +36,19 @@ def start_date(cfg: dict) -> date | None:
 
 
 def switch_at(start: date, k: int) -> datetime:
-    """第 k 次切换(k ≥ 1)的时刻:开始日期之后第 7k + 1 天的 0 点。"""
-    return period_mod.midnight(start + timedelta(days=STAGE_DAYS * k + 1))
+    """第 k 次切换(k ≥ 1)的时刻:开始日期之后第 7k 天的 0 点。"""
+    return period_mod.midnight(start + timedelta(days=STAGE_DAYS * k))
 
 
 def last_switch(start: date, now_ts: float | None = None) -> datetime | None:
     """最近一次已经到点的切换时刻;还没到第一次切换返回 None。"""
-    k = ((period_mod.now_dt(now_ts).date() - start).days - 1) // STAGE_DAYS
+    k = (period_mod.now_dt(now_ts).date() - start).days // STAGE_DAYS
     return switch_at(start, k) if k >= 1 else None
 
 
 def next_switch(start: date, now_ts: float | None = None) -> datetime:
     """下一次切换时刻(排位赛开始之前为第一次切换)。"""
-    k = ((period_mod.now_dt(now_ts).date() - start).days - 1) // STAGE_DAYS + 1
+    k = (period_mod.now_dt(now_ts).date() - start).days // STAGE_DAYS + 1
     return switch_at(start, max(k, 1))
 
 
