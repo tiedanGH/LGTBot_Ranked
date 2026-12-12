@@ -265,14 +265,28 @@ def duel_match(mid, ts, *uids, game='游戏甲'):
     return cache.Match(mid, game, '', ts, 'GA1', 1, tuple(cache.PlayerResult(u, 1, 1, 0, 0, 0.0) for u in uids))
 
 
-rc = cache.Cache(ranked=[duel_match(1, d0 - 60, 'UA', 'UB'), duel_match(2, d0 + 10, 'UB', 'UA'), duel_match(3, d0 + 20, 'UA'), duel_match(4, d0 + 30, 'UA', 'UB', 'UC'), duel_match(5, d0 + 40, 'UA', 'UC'), duel_match(6, d0 + 50, 'UA', 'UB', game='游戏乙'), duel_match(7, d1 + 10, 'UA', 'UB')])
+ms = [duel_match(1, d0 - 60, 'UA', 'UB'), duel_match(2, d0 + 10, 'UB', 'UA'), duel_match(3, d0 + 20, 'UA'), duel_match(4, d0 + 30, 'UA', 'UB', 'UC'), duel_match(5, d0 + 40, 'UA', 'UC'), duel_match(6, d0 + 50, 'UA', 'UB', game='游戏乙'), duel_match(7, d0 + 60, 'UA', 'UB'), duel_match(8, d0 + 70, 'UA', 'UB'), duel_match(9, d0 + 80, 'UA', 'UB'), duel_match(10, d1 + 10, 'UA', 'UB')]
+rc = cache.Cache(ranked=ms, by_id={m.id: m for m in ms})
 keep_all = lambda m: True  # noqa: E731
-ck.eq(rematch.pair_of(rc.ranked[1]), frozenset({'UA', 'UB'}), '双人对局取两名玩家，不分先后')
-ck.check(rematch.pair_of(rc.ranked[2]) is None and rematch.pair_of(rc.ranked[3]) is None, '人机局（库里只记一名玩家）与三人局不算双人对局')
-ck.eq(rematch.times_today(rc, rc.ranked[1], keep_all), 1, '0 点前的同对手对局不算，之后的对局也不算')
-ck.eq(rematch.times_today(rc, rc.ranked[5], keep_all), 2, '当天同一对玩家的第 2 局，换对手与多人局不算')
-ck.eq(rematch.times_today(rc, rc.ranked[5], lambda m: m.game == '游戏乙'), 1, '只数消耗额度的对局')
-ck.eq(rematch.times_today(rc, rc.ranked[6], keep_all), 1, '过了 0 点重新计数')
+
+
+def go_event(*mentions):
+    """游戏结束消息里的玩家(@ 的 openid,机器人为空)。"""
+    return gameover.GameOverEvent('', '', '', '', gameover.Parsed(True, [(i, u, 0) for i, u in enumerate(mentions)]))
+
+
+RUNTIME.multi_matches = []
+multi = rematch.note_multi(rc, {8: go_event('A', 'B', ''), 9: go_event('A', 'B'), 4: go_event('A', 'B', 'C', '')})
+ck.eq((multi, RUNTIME.multi_matches), ({8}, [8]), '游戏结束消息里有电脑的双人对局记下来（三人对局本来就不算，不用记）')
+ck.eq(rematch.pair_of(ms[1]), frozenset({'UA', 'UB'}), '双人对局取两名玩家，不分先后')
+ck.check(rematch.pair_of(ms[2]) is None and rematch.pair_of(ms[3]) is None and rematch.pair_of(ms[7], multi) is None, '人机局（库里只记一名玩家）、三人局与有电脑参与的局不算双人对局')
+ck.eq(rematch.times_today(rc, ms[1], keep_all, multi), 1, '0 点前的同对手对局不算，之后的对局也不算')
+ck.eq(rematch.times_today(rc, ms[5], keep_all, multi), 1, '按游戏分开计数：另一个游戏从第 1 局数起')
+ck.eq(rematch.times_today(rc, ms[6], keep_all, multi), 2, '同一个游戏当天第 2 局，换对手、多人局与其他游戏不算')
+ck.eq(rematch.times_today(rc, ms[8], keep_all, multi), 3, '有电脑参与的那局不计数')
+ck.eq(rematch.times_today(rc, ms[6], lambda m: m.id != 2), 1, '只数消耗额度的对局')
+ck.eq(rematch.times_today(rc, ms[9], keep_all, multi), 1, '过了 0 点重新计数')
+RUNTIME.multi_matches = []
 
 print('[本周游戏自动切换]')
 weekly = env.m('quota.weekly')

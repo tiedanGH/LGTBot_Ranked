@@ -165,8 +165,9 @@ Co-Authored-By: <协作模型> <noreply@anthropic.com>
 ### 5.12 同对手连战提醒
 
 - `quota/rematch.py`：同步在额度检查之后调 `rematch.remind()`，只回复本次新增、配上了游戏结束消息的对局（先发额度提示再发连战提醒），停机补检的对局不提醒；出错只记日志，不影响处理进度
-- 双人对局 = 对局里正好记了两名不同玩家（`pair_of`；lgtbot.db 不记录电脑，人机局只有一名玩家）；只数消耗额度的排位对局（`enforcer.quota_filter`），全部排位群合计，不分游戏
-- 「当天」= 这局结束那天的服务器本地 0 点起（`period.day_range(m.ts)`），与 `refresh_hours` 无关；数 id 不大于当前局的对局，第 `REMIND_FROM`（2）局起提醒；`DECAY_FROM`（3）只用于文案，说明官方排位统计从第几局起递减
+- 双人对局 = 对局里正好记了两名不同玩家，且不在 `RUNTIME.multi_matches` 里（`pair_of`）：引擎只要真人不少于 2 人就写库、电脑不写进库，两名真人加电脑的多人对局在库里也是两名玩家；`note_multi()` 按游戏结束消息里的座位数（`parsed.scores` 含电脑）认出这类对局，记下 id（只留最近 `KEEP_MULTI` 局），不提醒也不计数；停机补检的对局没有消息，按库里的人数算
+- 按游戏分开计数（`config.game_key`）；只数消耗额度的排位对局（`enforcer.quota_filter`），全部排位群合计
+- 「当天」= 这局结束那天的服务器本地 0 点起（`period.day_range(m.ts)`），与 `refresh_hours` 无关；数 id 不大于当前局的对局，同一游戏第 `REMIND_FROM`（2）局起提醒，文案带游戏名；`DECAY_FROM`（3）只用于文案，说明官方排位统计从第几局起递减
 - `cache.iter_since()` 倒序扫到比起点早一小时就停，前提是 id 越大结束越晚：测试里造早于今天的对局要先插入（id 更小），否则会截断其他统计
 
 ### 5.13 本周游戏自动切换与赛事管理员
