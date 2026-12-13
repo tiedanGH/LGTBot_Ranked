@@ -287,7 +287,7 @@ async def main():
     ck.eq([s['msg_id'] for s in notes], ['MSG-GO-2', 'MSG-GO-2'], '额度提示与连战提醒都回复到这局的游戏结束消息')
     content = notes[0]['content'] if notes else ''
     ck.check(f'<@{PB[3]}> <@{PB[4]}> 本时段排位已达 1 局上限' in content, f'同一局多人用完额度合并成一行 {content!r}')
-    ck.eq(notes[1]['content'] if len(notes) > 1 else '', f'⚔️ **同对手连战提醒**\n\n<@{PB[3]}> <@{PB[4]}> 今日双方在「游戏丙」已对战 2 场，第 3 把后排位赛分数会开始递减。', '补算进排位的那局也算今天的对战；先发额度提示再发连战提醒')
+    ck.eq(notes[1]['content'] if len(notes) > 1 else '', f'⚔️ **同对手连战提醒**\n\n<@{PB[3]}> <@{PB[4]}> 今日双方在「游戏丙」已对战 2 场，从第 3 把开始排位赛分数会递减。', '补算进排位的那局也算今天的对战；先发额度提示再发连战提醒')
     ck.eq(len(sender.mute_calls), 0, '仍然不禁言')
 
     print('[同对手连战提醒]')
@@ -307,7 +307,7 @@ async def main():
         return [(PA[w], 9, s, s, 0.1 * s), (PA[l], 1, -s, -s, -0.1 * s)]
 
     def rematch_text(a, b, game, n):
-        return f'⚔️ **同对手连战提醒**\n\n<@{PB[a]}> <@{PB[b]}> 今日双方在「{game}」已对战 {n} 场，第 3 把后排位赛分数会开始递减。'
+        return f'⚔️ **同对手连战提醒**\n\n<@{PB[a]}> <@{PB[b]}> 今日双方在「{game}」已对战 {n} 场，从第 3 把开始排位赛分数会递减。'
 
     ck.eq(await finish('游戏乙', duel(5, 6), 'MSG-RM-1'), [], '两人今天第一场不提醒（0 点前的对局不算）')
     ck.eq(await finish('游戏甲', duel(6, 5), 'MSG-RM-2'), [], '换了游戏，这个游戏今天的第一场不提醒')

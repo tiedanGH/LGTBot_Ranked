@@ -4,7 +4,7 @@
 两名玩家,这类对局按游戏结束消息记进运行状态(``multi_matches``),不提醒也不计数;停机期间结束的对局没有消息,按库里的人数算。
 按游戏分开计数,按服务器本地时间的自然日统计(0 点起),与额度的刷新时刻无关。
 只数消耗额度的排位对局(``enforcer.quota_filter``:设了本周游戏时只数本周游戏),全部排位群合计。
-官方排位统计里同一对手当天第 ``DECAY_FROM`` 局起分数开始递减,提醒里说明这一点,并附排位赛官网按钮。
+官方排位统计里同一对手当天第 ``DECAY_FROM`` 局起(含这一局)分数递减,所以前一局结束时就提醒,并附排位赛官网按钮。
 同步在额度检查之后调用;停机补检的对局没有游戏结束消息可回复,不提醒。
 """
 
@@ -17,8 +17,8 @@ from ..store.stats import STATS
 from . import enforcer
 from . import period as period_mod
 
-REMIND_FROM = 2     # 当天同一对手在同一个游戏里的第几局起提醒
-DECAY_FROM = 3      # 官方排位统计里第几局起分数开始递减(只用于提醒文案)
+DECAY_FROM = 3                  # 官方排位统计里第几局起(含这一局)分数递减
+REMIND_FROM = DECAY_FROM - 1    # 当天同一对手在同一个游戏里的第几局起提醒:递减前一局结束时
 KEEP_MULTI = 500    # 有电脑参与的对局只记最近这么多局(计数只看当天)
 
 
@@ -47,7 +47,7 @@ def note_multi(c, targets: dict) -> set:
 
 
 def notice(appid: str, m, n: int) -> str:
-    return '\n'.join(['⚔️ **同对手连战提醒**', '', f'{enforcer.mentions(appid, [p.uid for p in m.players])} 今日双方在「{m.game}」已对战 {n} 场，第 {DECAY_FROM} 把后排位赛分数会开始递减。'])
+    return '\n'.join(['⚔️ **同对手连战提醒**', '', f'{enforcer.mentions(appid, [p.uid for p in m.players])} 今日双方在「{m.game}」已对战 {n} 场，从第 {DECAY_FROM} 把开始排位赛分数会递减。'])
 
 
 async def remind(new_matches: list, targets: dict, appid: str) -> int:
